@@ -78,7 +78,7 @@ internal static class ApiInspector
 
             foreach (ApiMethod method in methods)
             {
-                string? problem = ValidateMethod(method.Method);
+                string? problem = ValidateMethod(method.Method, operation);
                 if (problem is not null)
                 {
                     errors.Add(
@@ -188,7 +188,7 @@ internal static class ApiInspector
             && type.IsClass
             && type.Name.EndsWith("Resource", StringComparison.Ordinal);
 
-    private static string? ValidateMethod(MethodInfo method)
+    private static string? ValidateMethod(MethodInfo method, OperationSpec operation)
     {
         if (!method.IsPublic || method.IsStatic || method.IsAbstract)
         {
@@ -217,6 +217,16 @@ internal static class ApiInspector
         if (!parameters[^1].IsOptional)
         {
             return "trailing CancellationToken must be optional";
+        }
+
+        int requiredIds = operation.Name switch
+        {
+            "forms.find" or "tags.update" or "campaigns.subscribe" or "campaigns.unsubscribe" => 1,
+            _ => operation.Path.Split('/').Count(segment => segment.StartsWith(':')),
+        };
+        if (parameters.TakeWhile(p => p.ParameterType == typeof(object) && !p.IsOptional).Count() < requiredIds)
+        {
+            return $"expected {requiredIds} required positional IDs before other parameters";
         }
 
         return null;

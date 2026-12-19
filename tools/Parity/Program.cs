@@ -161,23 +161,10 @@ internal static class Program
     {
         string baseDirectory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         string configuration = Path.GetFileName(Path.GetDirectoryName(baseDirectory) ?? string.Empty);
-        string[] configurations = configuration is "Debug" or "Release"
-            ? [configuration, configuration == "Debug" ? "Release" : "Debug"]
-            : ["Debug", "Release"];
-        foreach (string candidateConfiguration in configurations)
+        string candidate = Path.Combine(repoRoot, "tests", "Gist.Api.Tests", "bin", configuration, "net10.0", "Gist.Api.Tests.dll");
+        if (File.Exists(candidate))
         {
-            string candidate = Path.Combine(
-                repoRoot,
-                "tests",
-                "Gist.Api.Tests",
-                "bin",
-                candidateConfiguration,
-                "net10.0",
-                "Gist.Api.Tests.dll");
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
+            return candidate;
         }
 
         throw new FileNotFoundException(

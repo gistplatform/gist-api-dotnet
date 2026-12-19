@@ -54,13 +54,6 @@ public sealed class ParityTests
             return preferred;
         }
 
-        string fallbackConfiguration = configuration == "Release" ? "Debug" : "Release";
-        string fallback = Path.Combine(root, "tests", "Gist.Api.Tests", "bin", fallbackConfiguration, "net10.0", "Gist.Api.Tests.dll");
-        if (File.Exists(fallback))
-        {
-            return fallback;
-        }
-
         throw new InvalidOperationException($"Gist.Api.Tests.dll not found under {root}.");
     }
 
@@ -86,6 +79,19 @@ public sealed class ParityTests
             Operations = operations,
             Cases = cases,
         };
+
+    [Fact]
+    public void RejectsMissingParentIdEvenWhenTheMethodIsAsync()
+    {
+        ApiInspection api = ApiInspector.Inspect(typeof(GistClient).Assembly);
+        var variants = api.Operations["ecommerce.variants.update"];
+        variants.Clear();
+        variants.Add(Assert.Single(api.Operations["ecommerce.products.update"]));
+
+        List<string> errors = ApiInspector.Validate(LoadInventory(), api);
+
+        Assert.Contains(errors, error => error.Contains("invalid public signature for operation ecommerce.variants.update", StringComparison.Ordinal));
+    }
 
     [Fact]
     public void ParsesContractTables()

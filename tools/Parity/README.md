@@ -13,7 +13,7 @@ From the SDK checkout:
     dotnet run --project tools/Parity
 
 The first command also parses the supplied contract and fails on drift between
-the contract and the versioned inventory. The second command is standalone and
+the contract and the versioned inventory for ordered operation names, verbs, paths and case IDs. It checks the required positional ID count on public methods. The HTTP tests verify request and response behavior. Changes to prose, field tables and case descriptions require manual review. The second command is standalone and
 validates the public API and test mappings against the versioned inventory.
 Both commands exit nonzero with diagnostics on drift, malformed inventory,
 missing/unknown/duplicate mappings, skipped tests, non-runnable traits,
