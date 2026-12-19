@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 
@@ -18,7 +19,7 @@ internal sealed class TransportHooks
 
 internal sealed class GistTransport
 {
-    private const string SdkVersion = "1.0.0";
+    private static readonly string SdkVersion = ResolveSdkVersion();
 
     private readonly string _accessToken;
     private readonly HttpClient _httpClient;
@@ -450,6 +451,27 @@ internal sealed class GistTransport
     }
 
     public override string ToString() => $"GistTransport(base_url=\"{Options.BaseUrl}\")";
+
+    private static string ResolveSdkVersion()
+    {
+        Assembly assembly = typeof(GistTransport).Assembly;
+        string? informationalVersion = assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+            .InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(informationalVersion))
+        {
+            int buildSuffix = informationalVersion.IndexOf('+', StringComparison.Ordinal);
+            string version = (buildSuffix >= 0
+                ? informationalVersion[..buildSuffix]
+                : informationalVersion).Trim();
+            if (!string.IsNullOrWhiteSpace(version))
+            {
+                return version;
+            }
+        }
+
+        return assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+    }
 
     private sealed class RequestBodyContent : HttpContent
     {

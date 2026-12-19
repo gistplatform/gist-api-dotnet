@@ -8,7 +8,23 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <Version>1.0.0</Version>
-    <IsPackable>false</IsPackable>
+    <PackageId>Gist.Api</PackageId>
+    <Authors>Gist</Authors>
+    <Description>Official .NET 10 client for the Gist public API.</Description>
+    <Copyright>Copyright (c) 2026 Gist</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/gistplatform/gist-api-dotnet</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/gistplatform/gist-api-dotnet</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>gist;api;client;sdk</PackageTags>
+    <IsPackable>true</IsPackable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" Visible="false" />
+    <None Include="../../CHANGELOG.md" Pack="true" PackagePath="/" Visible="false" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
 
 </Project>
