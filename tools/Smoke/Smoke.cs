@@ -1209,7 +1209,8 @@ internal sealed class Smoke
             using GistClient unreachableClient = _unreachableClientFactory is null
                 ? new GistClient("x", new GistClientOptions
                 {
-                    BaseUrl = "https://10.255.255.1",
+                    BaseUrl = "http://127.0.0.1:1",
+                    MaxRetries = 0,
                     OpenTimeout = TimeSpan.FromSeconds(1),
                 })
                 : _unreachableClientFactory();
