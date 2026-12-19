@@ -13,25 +13,11 @@ public sealed class AssetsResource
     }
 
     /// <summary>Uploads an asset from a path or readable stream.</summary>
-    public Task<JsonElement?> UploadAsync(
+    public async Task<JsonElement?> UploadAsync(
         object? file,
         string? filename = null,
         string? contentType = null,
         CancellationToken cancellationToken = default)
-    {
-        if (file is not string && file is not Stream)
-        {
-            throw new ArgumentException("file must be an IO or a path");
-        }
-
-        return UploadCoreAsync(file, filename, contentType, cancellationToken);
-    }
-
-    private async Task<JsonElement?> UploadCoreAsync(
-        object? file,
-        string? filename,
-        string? contentType,
-        CancellationToken cancellationToken)
     {
         MultipartPayload payload = await GistClient.CreateUploadPayloadAsync(
             file,

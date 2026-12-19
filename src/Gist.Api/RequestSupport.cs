@@ -180,7 +180,7 @@ internal static class RequestSupport
         }
         else
         {
-            throw new ArgumentException("file must be a path or readable stream");
+            throw new ArgumentException("file must be an IO or a path");
         }
 
         string defaultFilename = string.IsNullOrEmpty(inferredFilename) ? "upload" : inferredFilename;
