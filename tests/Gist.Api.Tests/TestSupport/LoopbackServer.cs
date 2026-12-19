@@ -20,10 +20,12 @@ internal sealed class LoopbackServer : IAsyncDisposable
     private readonly object _gate = new();
     private readonly Task _acceptLoop;
     private int _connectionCount;
+    private readonly bool _keepAlive;
 
-    internal LoopbackServer(Func<LoopbackRequest, int, CancellationToken, Task<byte[]?>> handler)
+    internal LoopbackServer(Func<LoopbackRequest, int, CancellationToken, Task<byte[]?>> handler, bool keepAlive = false)
     {
         _handler = handler;
+        _keepAlive = keepAlive;
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -57,7 +59,10 @@ internal sealed class LoopbackServer : IAsyncDisposable
         var builder = new StringBuilder();
         builder.Append($"HTTP/1.1 {status} {reason}\r\n");
         builder.Append($"Content-Length: {bodyBytes.Length}\r\n");
-        builder.Append("Connection: close\r\n");
+        if (!headers.Any(header => header.Name.Equals("Connection", StringComparison.OrdinalIgnoreCase)))
+        {
+            builder.Append("Connection: close\r\n");
+        }
         foreach ((string name, string value) in headers)
         {
             builder.Append($"{name}: {value}\r\n");
@@ -112,18 +117,24 @@ internal sealed class LoopbackServer : IAsyncDisposable
             using (client)
             {
                 NetworkStream stream = client.GetStream();
-                LoopbackRequest request = await ReadRequestAsync(stream, _cancellation.Token).ConfigureAwait(false);
-                lock (_gate)
+                do
                 {
-                    _requests.Add(request);
-                }
+                    LoopbackRequest request = await ReadRequestAsync(stream, _cancellation.Token).ConfigureAwait(false);
+                    lock (_gate)
+                    {
+                        _requests.Add(request);
+                    }
 
-                byte[]? response = await _handler(request, number, _cancellation.Token).ConfigureAwait(false);
-                if (response is not null)
-                {
+                    byte[]? response = await _handler(request, number, _cancellation.Token).ConfigureAwait(false);
+                    if (response is null)
+                    {
+                        return;
+                    }
+
                     await stream.WriteAsync(response, _cancellation.Token).ConfigureAwait(false);
                     await stream.FlushAsync(_cancellation.Token).ConfigureAwait(false);
                 }
+                while (_keepAlive);
             }
         }
         catch (Exception exception) when (exception is IOException or OperationCanceledException or SocketException or ObjectDisposedException)
