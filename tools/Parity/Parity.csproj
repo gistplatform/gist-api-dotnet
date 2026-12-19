@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Gist.Api.Parity</RootNamespace>
+    <AssemblyName>Gist.Api.Parity</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="contract-inventory.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Gist.Api\Gist.Api.csproj" />
+    <ProjectReference Include="..\..\tests\Gist.Api.Tests\Gist.Api.Tests.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>
