@@ -88,7 +88,7 @@ public sealed class StoresResource
         CancellationToken cancellationToken = default)
         => _client.PostAsync(
             GistClient.BuildPath("ecommerce", "stores"),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_store",
             cancellationToken: cancellationToken);
 
@@ -101,7 +101,7 @@ public sealed class StoresResource
         string store = GistClient.RequireId(storeId, "store_id");
         return await _client.PatchAsync(
             GistClient.BuildPath("ecommerce", "stores", store),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_store",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -140,7 +140,7 @@ public sealed class CustomersResource
         string store = GistClient.RequireId(storeId, "store_id");
         return await _client.PostAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "customers"),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_customer",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -156,7 +156,7 @@ public sealed class CustomersResource
         string customer = GistClient.RequireId(id);
         return await _client.PatchAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "customers", customer),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_customer",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -181,7 +181,7 @@ public sealed class OrdersResource
         string store = GistClient.RequireId(storeId, "store_id");
         return await _client.PostAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "orders"),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_order",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -197,7 +197,7 @@ public sealed class OrdersResource
         string order = GistClient.RequireId(id);
         return await _client.PatchAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "orders", order),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_order",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -236,7 +236,7 @@ public sealed class ProductsResource
         string store = GistClient.RequireId(storeId, "store_id");
         return await _client.PostAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "products"),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_product",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -252,7 +252,7 @@ public sealed class ProductsResource
         string product = GistClient.RequireId(id);
         return await _client.PatchAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "products", product),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_product",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -295,7 +295,7 @@ public sealed class VariantsResource
         string product = GistClient.RequireId(productId, "product_id");
         return await _client.PostAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "products", product, "variants"),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_product_variant",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -313,7 +313,7 @@ public sealed class VariantsResource
         string variant = GistClient.RequireId(id);
         return await _client.PatchAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "products", product, "variants", variant),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_product_variant",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -352,7 +352,7 @@ public sealed class CategoriesResource
         string store = GistClient.RequireId(storeId, "store_id");
         return await _client.PostAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "categories"),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_category",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -368,7 +368,7 @@ public sealed class CategoriesResource
         string category = GistClient.RequireId(id);
         return await _client.PatchAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "categories", category),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_category",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }
@@ -395,7 +395,7 @@ public sealed class CartsResource
         string customer = GistClient.RequireId(customerId, "customer_id");
         return await _client.PostAsync(
             GistClient.BuildPath("ecommerce", "stores", store, "customers", customer, "cart"),
-            attributes,
+            GistClient.CopyAttributes(attributes),
             envelope: "ecommerce_cart",
             cancellationToken: cancellationToken).ConfigureAwait(false);
     }

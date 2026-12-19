@@ -35,6 +35,21 @@ public sealed class EcommerceTests
     }
 
     [Fact]
+    public async Task NullStoreAttributesSendAnEmptyJsonObject()
+    {
+        var (client, handler, httpClient) = Create();
+        using var _ = client;
+        using var __ = httpClient;
+        handler.EnqueueResponse(HttpStatusCode.OK, "{}");
+
+        await client.Ecommerce.Stores.CreateAsync(null!);
+
+        RecordedRequest request = Assert.Single(handler.Requests);
+        Assert.Equal("{}", request.BodyText);
+        Assert.Equal("application/json", request.ContentHeader("Content-Type"));
+    }
+
+    [Fact]
     [Trait("Operation", "ecommerce.stores.list")]
     [Trait("Case", "RES-148")]
     public async Task StoresListRequestsStoresAndReturnsPage()
