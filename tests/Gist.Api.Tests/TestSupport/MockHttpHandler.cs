@@ -165,4 +165,3 @@ internal static class TestClientFactory
         TransportHooks hooks)
         => new(token, httpClient: null, options, hooks, ownsHttpClient: true);
 }
-
