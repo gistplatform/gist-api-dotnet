@@ -41,6 +41,21 @@ public sealed class RetryTests
     }
 
     [Fact]
+    public async Task NeverReplayWriteAfterBodySentEvenWithUnreachableSocket()
+    {
+        var handler = new MockHttpHandler()
+            .EnqueueException(() => HttpError("lost connection", HttpRequestError.ConnectionError,
+                new SocketException((int)SocketError.HostUnreachable)))
+            .EnqueueResponse(HttpStatusCode.OK, "{}");
+        var hooks = new TestHooks();
+        using var scope = Scope(handler, hooks);
+
+        await Assert.ThrowsAsync<ConnectionException>(() => scope.Client.PostAsync("/contacts", EmptyBody));
+        Assert.Single(handler.Requests);
+        Assert.Empty(hooks.Pauses);
+    }
+
+    [Fact]
     [Trait("Case", "CORE-106")]
     public async Task PostRetries429AfterOnePause()
     {
@@ -316,7 +331,7 @@ public sealed class RetryTests
     [Trait("Case", "CORE-118")]
     public async Task TlsCertificateVerificationFailureDuringConnectIsNotRetried()
     {
-        var handler = new MockHttpHandler()
+        var handler = new MockHttpHandler { FailBeforeFirstSend = true }
             .EnqueueException(() => HttpError(
                 "certificate verify failed",
                 HttpRequestError.SecureConnectionError,
@@ -338,7 +353,7 @@ public sealed class RetryTests
     [Trait("Case", "CORE-119")]
     public async Task PostRetriesConnectPhaseHostUnreachable()
     {
-        var handler = new MockHttpHandler()
+        var handler = new MockHttpHandler { FailBeforeFirstSend = true }
             .EnqueueException(() => HttpError("host unreachable", HttpRequestError.ConnectionError, new SocketException((int)SocketError.HostUnreachable)))
             .EnqueueResponse(HttpStatusCode.OK, """{"ok":true}""");
         var hooks = new TestHooks();
@@ -715,7 +730,7 @@ public sealed class RetryTests
     [Fact]
     public async Task PostRetriesDnsResolutionFailure()
     {
-        var handler = new MockHttpHandler()
+        var handler = new MockHttpHandler { FailBeforeFirstSend = true }
             .EnqueueException(() => HttpError(
                 "name resolution failed",
                 HttpRequestError.NameResolutionError,

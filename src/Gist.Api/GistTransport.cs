@@ -193,14 +193,14 @@ internal sealed class GistTransport
         }
         catch (HttpRequestException exception)
         {
-            TransportFailureKind kind = headersReceived
+            TransportFailureKind kind = headersReceived || Volatile.Read(ref readTimerStarted) != 0
                 ? TransportFailureKind.PostConnect
                 : ClassifyHttpRequestException(exception);
             throw new TransportFailureException(exception, kind);
         }
         catch (System.Security.Authentication.AuthenticationException exception)
         {
-            TransportFailureKind kind = headersReceived
+            TransportFailureKind kind = headersReceived || Volatile.Read(ref readTimerStarted) != 0
                 ? TransportFailureKind.PostConnect
                 : TransportFailureKind.TlsConnect;
             throw new TransportFailureException(exception, kind);

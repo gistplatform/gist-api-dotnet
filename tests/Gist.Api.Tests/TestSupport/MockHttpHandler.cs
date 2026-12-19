@@ -5,6 +5,8 @@ namespace Gist.Api.Tests.TestSupport;
 
 internal sealed class MockHttpHandler : HttpMessageHandler
 {
+    internal bool FailBeforeFirstSend { get; init; }
+
     private readonly Queue<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>> _responses = new();
     private readonly List<RecordedRequest> _requests = [];
     private readonly object _gate = new();
@@ -72,7 +74,7 @@ internal sealed class MockHttpHandler : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        byte[] body = request.Content is null
+        byte[] body = request.Content is null || (FailBeforeFirstSend && RequestCount == 0)
             ? []
             : await request.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         var recorded = new RecordedRequest(
