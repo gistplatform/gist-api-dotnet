@@ -141,6 +141,19 @@ internal static class RequestSupport
         return value;
     }
 
+    internal static string? ReadResponseString(JsonElement value)
+    {
+        try
+        {
+            return value.GetString();
+        }
+        catch (InvalidOperationException) when (value.ValueKind == JsonValueKind.String)
+        {
+            // A lone escaped surrogate parses as JSON but cannot be decoded as UTF-16.
+            return null;
+        }
+    }
+
     internal static byte[] SerializeJsonBody(object body)
         => JsonSerializer.SerializeToUtf8Bytes(body, body.GetType(), JsonOptions);
 

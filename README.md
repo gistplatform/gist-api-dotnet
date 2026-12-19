@@ -46,8 +46,8 @@ The examples below assume `using Gist.Api; using System.Text.Json;` and a `GistC
 | --- | --- | --- |
 | `access_token` | required | API key or OAuth access token. Raw tokens and `"Bearer <token>"` are both accepted: the token is trimmed, one case-insensitive `Bearer` prefix followed by whitespace is removed, trimmed again, and must be nonempty printable ASCII `U+0021` to `U+007E` without spaces. The client always sends exactly one `Authorization: Bearer <token>` header. |
 | `BaseUrl` | `"https://api.getgist.com"` (`GistClient.DefaultBaseUrl`) | Absolute HTTP(S) URL with a nonempty host, optional port and optional path prefix. Trailing slashes are stripped; the path prefix is preserved exactly once on requests and pagination links. Credentials/userinfo, query strings, fragments and malformed URLs are rejected. Redirects are not followed, so a 3xx response raises `ApiException`. |
-| `OpenTimeout` | `5` seconds (`TimeSpan.FromSeconds(5)`) | Connection open timeout; must be a positive `TimeSpan`. |
-| `ReadTimeout` | `30` seconds (`TimeSpan.FromSeconds(30)`) | Response read timeout; must be a positive `TimeSpan`. |
+| `OpenTimeout` | `5` seconds (`TimeSpan.FromSeconds(5)`) | Positive connection timeout up to 2,147,483,647 ms. |
+| `ReadTimeout` | `30` seconds (`TimeSpan.FromSeconds(30)`) | Positive timeout up to 4,294,967,294 ms. One budget covers sending through the end of the response body per attempt. |
 | `MaxRetries` | `2` | Extra attempts for retryable failures. Must be a nonnegative integer; set to `0` to disable retries. |
 
 ```csharp

@@ -149,7 +149,7 @@ public sealed class Page : IReadOnlyList<JsonElement>
             return null;
         }
 
-        string? link = next.GetString();
+        string? link = RequestSupport.ReadResponseString(next);
         return string.IsNullOrEmpty(link) ? null : link;
     }
 }

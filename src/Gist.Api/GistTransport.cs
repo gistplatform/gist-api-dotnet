@@ -136,7 +136,7 @@ internal sealed class GistTransport
         string rawBody;
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
-        // ponytail: read timeout starts when request content is sent (after connect for
+        // Read timeout starts when request content is sent (after connect for
         // SocketsHttpHandler) or when response headers arrive. An opaque custom handler that
         // neither serializes content nor returns headers gets no SDK read timeout.
         void StartReadTimeout()
@@ -443,7 +443,7 @@ internal sealed class GistTransport
 
         return errors.ValueKind switch
         {
-            JsonValueKind.String => !string.IsNullOrWhiteSpace(errors.GetString()),
+            JsonValueKind.String => !string.IsNullOrWhiteSpace(RequestSupport.ReadResponseString(errors) ?? "\uFFFD"),
             JsonValueKind.Array => errors.GetArrayLength() > 0,
             JsonValueKind.Object => errors.EnumerateObject().Any(),
             _ => false,

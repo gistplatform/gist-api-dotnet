@@ -168,8 +168,8 @@ public sealed partial class GistClient : IDisposable
         }
 
         string normalizedBaseUrl = NormalizeBaseUrl(options.BaseUrl);
-        ValidateTimeout("open_timeout", options.OpenTimeout);
-        ValidateTimeout("read_timeout", options.ReadTimeout);
+        ValidateTimeout("open_timeout", options.OpenTimeout, int.MaxValue);
+        ValidateTimeout("read_timeout", options.ReadTimeout, uint.MaxValue - 1);
         if (options.MaxRetries < 0)
         {
             throw new ArgumentException("max_retries must be a non-negative integer");
@@ -226,11 +226,11 @@ public sealed partial class GistClient : IDisposable
         return authority.Contains('@', StringComparison.Ordinal);
     }
 
-    private static void ValidateTimeout(string name, TimeSpan value)
+    private static void ValidateTimeout(string name, TimeSpan value, uint maxMilliseconds)
     {
-        if (value <= TimeSpan.Zero)
+        if (value <= TimeSpan.Zero || value > TimeSpan.FromMilliseconds(maxMilliseconds))
         {
-            throw new ArgumentException($"{name} must be a positive duration");
+            throw new ArgumentException($"{name} must be a positive duration up to {maxMilliseconds} milliseconds");
         }
     }
 }

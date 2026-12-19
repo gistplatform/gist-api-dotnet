@@ -310,9 +310,11 @@ internal sealed class ErrorDetails
                 if (errors.Count > 0)
                 {
                     JsonElement first = errors[0];
-                    if (first.TryGetProperty("code", out JsonElement codeElement) && codeElement.ValueKind == JsonValueKind.String)
+                    if (first.TryGetProperty("code", out JsonElement codeElement) && codeElement.ValueKind != JsonValueKind.Null)
                     {
-                        code = Scrub(codeElement.GetString()!);
+                        code = codeElement.ValueKind == JsonValueKind.String
+                            ? RequestSupport.ReadResponseString(codeElement)
+                            : codeElement.GetRawText();
                     }
 
                     if (TryNonBlankString(first, "message", out string? firstMessage))
@@ -326,7 +328,7 @@ internal sealed class ErrorDetails
                     {
                         if (entry.ValueKind == JsonValueKind.String)
                         {
-                            string candidate = Scrub(entry.GetString()!);
+                            string candidate = RequestSupport.ReadResponseString(entry) ?? string.Empty;
                             if (IsNonBlank(candidate))
                             {
                                 message = candidate;
@@ -338,7 +340,7 @@ internal sealed class ErrorDetails
             }
             else if (rawErrors.ValueKind == JsonValueKind.String)
             {
-                string candidate = Scrub(rawErrors.GetString()!);
+                string candidate = RequestSupport.ReadResponseString(rawErrors) ?? string.Empty;
                 if (IsNonBlank(candidate))
                 {
                     message = candidate;
@@ -367,7 +369,7 @@ internal sealed class ErrorDetails
             return false;
         }
 
-        string text = Scrub(property.GetString()!);
+        string text = RequestSupport.ReadResponseString(property) ?? string.Empty;
         if (!IsNonBlank(text))
         {
             return false;
@@ -378,34 +380,4 @@ internal sealed class ErrorDetails
     }
 
     private static bool IsNonBlank(string value) => value.Trim().Length > 0;
-
-    private static string Scrub(string value)
-    {
-        if (value.Length == 0)
-        {
-            return value;
-        }
-
-        char[]? copy = null;
-        for (int i = 0; i < value.Length; i++)
-        {
-            char character = value[i];
-            if (char.IsSurrogate(character))
-            {
-                bool validPair = char.IsHighSurrogate(character)
-                    && i + 1 < value.Length
-                    && char.IsLowSurrogate(value[i + 1]);
-                if (validPair)
-                {
-                    i++;
-                    continue;
-                }
-
-                copy ??= value.ToCharArray();
-                copy[i] = '\uFFFD';
-            }
-        }
-
-        return copy is null ? value : new string(copy);
-    }
 }
