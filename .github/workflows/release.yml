@@ -1,0 +1,393 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Check the tag is on main
+        env:
+          TAG_SHA: ${{ github.sha }}
+        run: |
+          if ! git merge-base --is-ancestor "$TAG_SHA" origin/main; then
+            echo "::error::Tag ${GITHUB_REF_NAME} is not on main." >&2
+            exit 1
+          fi
+      - name: Check the tag, package version and dated changelog
+        id: check
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import os
+          import re
+          import sys
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+
+          def fail(message):
+              print(f"::error::{message}", file=sys.stderr)
+              sys.exit(1)
+
+
+          tag = os.environ.get("RELEASE_TAG", "")
+          if os.environ.get("GITHUB_REF_TYPE") and os.environ["GITHUB_REF_TYPE"] != "tag":
+              fail("Release guard must run for a tag.")
+          if os.environ.get("GITHUB_REF") and os.environ["GITHUB_REF"] != f"refs/tags/{tag}":
+              fail("GITHUB_REF does not match the release tag.")
+
+          csproj = Path("src/Gist.Api/Gist.Api.csproj")
+          try:
+              root = ET.parse(csproj).getroot()
+          except (OSError, ET.ParseError) as error:
+              fail(f"Cannot parse {csproj}: {error}")
+
+
+          def values(name):
+              return [
+                  (element.text or "").strip()
+                  for element in root.iter()
+                  if element.tag.rsplit("}", 1)[-1] == name
+              ]
+
+
+          package_id = values("PackageId")
+          if package_id != ["Gist.Api"]:
+              fail("src/Gist.Api/Gist.Api.csproj must set PackageId to Gist.Api.")
+          versions = values("Version")
+          if len(versions) != 1 or not versions[0]:
+              fail("src/Gist.Api/Gist.Api.csproj must define exactly one non-empty Version.")
+          version = versions[0]
+          if not re.fullmatch(
+              r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?",
+              version,
+          ):
+              fail("Package version must be a major.minor.patch version (optional prerelease).")
+          expected_tag = f"v{version}"
+          if tag != expected_tag:
+              fail(f"Tag {tag!r} does not match package version {version!r} (expected {expected_tag!r}).")
+
+          changelog_path = Path("CHANGELOG.md")
+          try:
+              lines = changelog_path.read_text(encoding="utf-8").splitlines()
+          except OSError as error:
+              fail(f"Cannot read CHANGELOG.md: {error}")
+
+          sections = []
+          current = None
+          for line in lines:
+              if line.startswith("## "):
+                  if current is not None:
+                      sections.append(current)
+                  current = {"heading": line[3:].strip(), "lines": []}
+              elif current is not None:
+                  current["lines"].append(line)
+          if current is not None:
+              sections.append(current)
+
+          matching = []
+          for section in sections:
+              heading = section["heading"]
+              match = re.fullmatch(r"(\S+)(?:\s+\((.*)\))?", heading)
+              if match and match.group(1) == version:
+                  matching.append((heading, match.group(2), section["lines"]))
+          if not matching:
+              fail(f"CHANGELOG.md has no section for {version}.")
+          if len(matching) > 1:
+              fail(f"CHANGELOG.md has duplicate sections for {version}.")
+          heading, raw_date, body = matching[0]
+          exact_heading = re.fullmatch(rf"{re.escape(version)} \((\d{{4}}-\d{{2}}-\d{{2}})\)", heading)
+          if exact_heading is None:
+              fail(f"CHANGELOG.md section for {version} must be dated '## {version} (YYYY-MM-DD)'.")
+          release_date = exact_heading.group(1)
+          try:
+              datetime.date.fromisoformat(release_date)
+          except ValueError:
+              fail(f"CHANGELOG.md section for {version} has an invalid date {release_date!r}.")
+          notes = "\n".join(body).strip()
+          if not notes:
+              fail(f"CHANGELOG.md section for {version} is empty.")
+          output = os.environ.get("GITHUB_OUTPUT")
+          if output:
+              with open(output, "a", encoding="utf-8") as handle:
+                  handle.write(f"version={version}\n")
+          print(f"Release guard passed for Gist.Api {version} ({tag}, {release_date}).")
+          PY
+
+  verify:
+    needs: guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: "10.0.x"
+      - run: dotnet restore
+      - run: dotnet format --verify-no-changes
+      - run: dotnet build -c Release -warnaserror
+      - run: dotnet test -c Release
+      - run: dotnet run --project tools/Parity -c Release
+      - name: Pack the verified package
+        run: |
+          rm -rf artifacts
+          dotnet pack src/Gist.Api -c Release -o artifacts
+      - name: Inspect the package archive
+        env:
+          EXPECTED_VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          import xml.etree.ElementTree as ET
+          import zipfile
+          from pathlib import Path
+
+          expected_version = os.environ.get("EXPECTED_VERSION", "").strip()
+          if not expected_version:
+              sys.exit("EXPECTED_VERSION is required")
+
+
+          def fail(message):
+              print(f"::error::{message}", file=sys.stderr)
+              sys.exit(1)
+
+
+          artifacts_dir = Path("artifacts")
+          artifacts = (
+              sorted(path for path in artifacts_dir.iterdir() if path.is_file())
+              if artifacts_dir.is_dir()
+              else []
+          )
+          expected_package = artifacts_dir / f"Gist.Api.{expected_version}.nupkg"
+          if artifacts != [expected_package]:
+              fail(f"expected exactly one package {expected_package}, found {[str(path) for path in artifacts]}")
+
+          required = {
+              "lib/net10.0/Gist.Api.dll",
+              "README.md",
+              "CHANGELOG.md",
+              "LICENSE",
+              "Gist.Api.nuspec",
+          }
+          try:
+              with zipfile.ZipFile(expected_package) as archive:
+                  infos = archive.infolist()
+                  names = [info.filename for info in infos]
+                  duplicates = sorted({name for name in names if names.count(name) > 1})
+                  if duplicates:
+                      fail(f"duplicate archive entries: {duplicates}")
+                  for name in names:
+                      if (
+                          name.startswith("/")
+                          or "\\" in name
+                          or any(part in {"", ".", ".."} for part in name.rstrip("/").split("/"))
+                      ):
+                          fail(f"unsafe archive entry: {name!r}")
+                  missing = sorted(required - set(names))
+                  if missing:
+                      fail(f"missing required archive entries: {missing}")
+                  unexpected = []
+                  for name in names:
+                      if name in required or name in {"[Content_Types].xml", "_rels/.rels"}:
+                          continue
+                      prefix = "package/services/metadata/core-properties/"
+                      if name.startswith(prefix) and name.endswith(".psmdcp"):
+                          relative = name[len(prefix):]
+                          if relative and "/" not in relative:
+                              continue
+                      unexpected.append(name)
+                  if unexpected:
+                      fail(f"unexpected archive entries: {sorted(unexpected)}")
+                  nuspec_text = archive.read("Gist.Api.nuspec").decode("utf-8-sig")
+                  readme = archive.read("README.md").decode("utf-8")
+                  changelog = archive.read("CHANGELOG.md").decode("utf-8")
+                  license_text = archive.read("LICENSE").decode("utf-8")
+                  library = archive.read("lib/net10.0/Gist.Api.dll")
+          except (OSError, zipfile.BadZipFile, KeyError, UnicodeDecodeError) as error:
+              fail(f"cannot inspect package {expected_package}: {error}")
+
+          if not library:
+              fail("lib/net10.0/Gist.Api.dll is empty")
+          if not readme.strip() or "Gist.Api" not in readme:
+              fail("README.md is missing or incomplete")
+          if not license_text.startswith("MIT License"):
+              fail("LICENSE is not the MIT license")
+          if f"## {expected_version} (" not in changelog:
+              fail(f"CHANGELOG.md is missing the {expected_version} section")
+
+          def local_name(tag):
+              return tag.rsplit("}", 1)[-1]
+
+
+          try:
+              root = ET.fromstring(nuspec_text)
+          except ET.ParseError as error:
+              fail(f"cannot parse nuspec: {error}")
+          metadata = next((child for child in root if local_name(child.tag) == "metadata"), None)
+          if metadata is None:
+              fail("nuspec is missing metadata")
+
+
+          def child(element, name):
+              return next((item for item in element if local_name(item.tag) == name), None)
+
+
+          def text_of(element, name, required_field=True):
+              item = child(element, name)
+              if item is None:
+                  if required_field:
+                      fail(f"nuspec metadata is missing {name}")
+                  return None
+              return (item.text or "").strip()
+
+
+          if text_of(metadata, "id") != "Gist.Api":
+              fail("nuspec id must be Gist.Api")
+          if text_of(metadata, "version") != expected_version:
+              fail(f"nuspec version must be {expected_version}")
+          if text_of(metadata, "authors") != "Gist":
+              fail("nuspec authors must be Gist")
+          if not text_of(metadata, "description"):
+              fail("nuspec description is empty")
+          license_element = child(metadata, "license")
+          if (
+              license_element is None
+              or (license_element.text or "").strip() != "MIT"
+              or license_element.attrib.get("type") != "expression"
+          ):
+              fail("nuspec license must be the MIT expression")
+          if text_of(metadata, "readme", required_field=False) != "README.md":
+              fail("nuspec readme must be README.md")
+          if text_of(metadata, "projectUrl") != "https://github.com/gistplatform/gist-api-dotnet":
+              fail("nuspec projectUrl mismatch")
+          repository = child(metadata, "repository")
+          if (
+              repository is None
+              or repository.attrib.get("url") != "https://github.com/gistplatform/gist-api-dotnet"
+              or repository.attrib.get("type") != "git"
+          ):
+              fail("nuspec repository mismatch")
+          if any(local_name(element.tag) == "dependency" for element in root.iter()):
+              fail("package must not declare runtime dependencies")
+          print(f"PACKAGE OK: {expected_package}; entries={len(names)}")
+          PY
+      - name: Build fresh local package consumer
+        env:
+          EXPECTED_VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          test -n "$EXPECTED_VERSION"
+          consumer="$RUNNER_TEMP/gist-package-consumer"
+          rm -rf "$consumer"
+          mkdir -p "$consumer"
+          cat > "$consumer/Consumer.csproj" <<XML
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net10.0</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <Nullable>enable</Nullable>
+              <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+            </PropertyGroup>
+            <ItemGroup>
+              <PackageReference Include="Gist.Api" Version="${EXPECTED_VERSION}" />
+            </ItemGroup>
+          </Project>
+          XML
+          cat > "$consumer/Program.cs" <<'CS'
+          using System.Net;
+          using System.Net.Http;
+          using System.Text;
+          using System.Text.Json;
+          using Gist.Api;
+
+          using (var owned = new GistClient("test-token"))
+          {
+              if (owned.BaseUrl != GistClient.DefaultBaseUrl)
+              {
+                  throw new InvalidOperationException("Unexpected default BaseUrl");
+              }
+          }
+
+          using var httpClient = new HttpClient(new FakeHandler()) { Timeout = Timeout.InfiniteTimeSpan };
+          using var client = new GistClient("test-token", httpClient);
+          JsonElement? contact = await client.Contacts.FindByAsync(email: "jane@example.com");
+          if (contact is not JsonElement body || body.GetProperty("name").GetString() != "Jane")
+          {
+              throw new InvalidOperationException("Unexpected consumer result");
+          }
+
+          Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
+
+          internal sealed class FakeHandler : HttpMessageHandler
+          {
+              protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+                  => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                  {
+                      Content = new StringContent(
+                          """{"contact":{"id":42,"name":"Jane"}}""",
+                          Encoding.UTF8,
+                          "application/json"),
+                  });
+          }
+          CS
+          export NUGET_PACKAGES="$consumer/packages"
+          dotnet restore "$consumer/Consumer.csproj" --source "$GITHUB_WORKSPACE/artifacts"
+          dotnet build "$consumer/Consumer.csproj" -c Release --no-restore -warnaserror
+          dotnet "$consumer/bin/Release/net10.0/Consumer.dll"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package
+          path: artifacts/*.nupkg
+          if-no-files-found: error
+
+  publish:
+    needs: [guard, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: package
+          path: artifacts
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: NuGet login (OIDC -> temporary API key)
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Publish the verified package
+        env:
+          PACKAGE_VERSION: ${{ needs.guard.outputs.version }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          expected="artifacts/Gist.Api.${PACKAGE_VERSION}.nupkg"
+          shopt -s nullglob
+          packages=(artifacts/*.nupkg)
+          if [ "${#packages[@]}" -ne 1 ] || [ "${packages[0]}" != "$expected" ]; then
+            echo "::error::Expected only ${expected} in the package artifact." >&2
+            exit 1
+          fi
+          test -f "$expected"
+          dotnet nuget push "$expected" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json

@@ -1,0 +1,983 @@
+# Gist.Api
+
+The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles and collections, news, file uploads and ecommerce.
+
+`Gist.Api` targets `net10.0`, uses `HttpClient`, `System.Text.Json` and async streams, and has no runtime package dependencies.
+
+## Installation
+
+```sh
+dotnet add package Gist.Api
+```
+
+Requires .NET 10 (LTS). The package contains only the `net10.0` library, README, CHANGELOG and MIT license.
+
+## Quick start
+
+```csharp
+using System.Text.Json;
+using Gist.Api;
+
+using var client = new GistClient(Environment.GetEnvironmentVariable("GIST_API_KEY")!);
+
+JsonElement? contact = await client.Contacts.CreateAsync(new Dictionary<string, object?>
+{
+    ["email"] = "ada@example.com",
+    ["name"] = "Ada Lovelace",
+});
+Console.WriteLine(contact?.GetProperty("id")); // 42
+
+Page contacts = await client.Contacts.ListAsync(new Dictionary<string, object?> { ["per_page"] = 50 });
+foreach (JsonElement record in contacts)
+{
+    Console.WriteLine(record.GetProperty("email"));
+}
+```
+
+Resource methods return `Task<JsonElement?>`: plain JSON with string keys, with the API's outer wrapper removed where the operation unwraps one. `null` represents an empty 2xx response; returned `JsonElement` values are detached copies that remain usable after the HTTP response is disposed. Unknown response fields are preserved. Attribute methods accept a `Dictionary<string, object?>` (declared as `IReadOnlyDictionary<string, object?>?`) with wire keys; caller dictionaries, arrays and nested values are not mutated, and unknown API fields pass straight through. List methods return a `Page` (see [Pagination](#pagination)). `GistClient` never includes the access token in `ToString()`, diagnostics or exceptions.
+
+The examples below assume `using Gist.Api; using System.Text.Json;` and a `GistClient client` variable are in scope.
+
+## Configuration
+
+`new GistClient(...)` accepts:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `access_token` | required | API key or OAuth access token. Raw tokens and `"Bearer <token>"` are both accepted: the token is trimmed, one case-insensitive `Bearer` prefix followed by whitespace is removed, trimmed again, and must be nonempty printable ASCII `U+0021` to `U+007E` without spaces. The client always sends exactly one `Authorization: Bearer <token>` header. |
+| `BaseUrl` | `"https://api.getgist.com"` (`GistClient.DefaultBaseUrl`) | Absolute HTTP(S) URL with a nonempty host, optional port and optional path prefix. Trailing slashes are stripped; the path prefix is preserved exactly once on requests and pagination links. Credentials/userinfo, query strings, fragments and malformed URLs are rejected. Redirects are not followed, so a 3xx response raises `ApiException`. |
+| `OpenTimeout` | `5` seconds (`TimeSpan.FromSeconds(5)`) | Positive connection timeout up to 2,147,483,647 ms. |
+| `ReadTimeout` | `30` seconds (`TimeSpan.FromSeconds(30)`) | Positive timeout up to 4,294,967,294 ms. One budget covers sending through the end of the response body per attempt. |
+| `MaxRetries` | `2` | Extra attempts for retryable failures. Must be a nonnegative integer; set to `0` to disable retries. |
+
+```csharp
+using Gist.Api;
+
+using var client = new GistClient(
+    "your-token",
+    new GistClientOptions
+    {
+        BaseUrl = "https://api.getgist.com",
+        OpenTimeout = TimeSpan.FromSeconds(5),
+        ReadTimeout = TimeSpan.FromSeconds(30),
+        MaxRetries = 2,
+    });
+```
+
+Invalid options (blank or malformed token, non-HTTP base URL or one with credentials, query or fragment, timeouts outside the ranges above, negative `MaxRetries`, missing `HttpClient` or options) throw `ArgumentException` before any request is sent.
+
+Each request sends `Authorization: Bearer <token>`, `Accept: application/json` and `User-Agent: gist-api-dotnet/<package version> dotnet/<runtime version>`. The SDK version is derived from assembly metadata without build suffix, so 1.0.0 sends `gist-api-dotnet/1.0.0 dotnet/<runtime version>`. `Content-Type: application/json` and a JSON body are sent only for JSON requests with a non-null body; bodyless GET and DELETE requests omit `Content-Type`, and `Conversations.UntagAsync` sends a JSON DELETE body. Tokens are never sent in query parameters.
+
+Positional IDs accept strings or integers, are required, and reject null, blank, `.` and `..` locally with `ArgumentException`. Parent IDs are validated before child IDs. Path segments are percent-encoded as one UTF-8 segment each: form-component encoding, then `+` becomes `%20` and every `.` becomes `%2E` (so `/` becomes `%2F`, `@` becomes `%40`, and so on). Query values use form encoding (space as `+`), and `null` query entries are omitted while `false` and `0` are preserved.
+
+## Client lifetime and injected HttpClient
+
+`GistClient` implements `IDisposable`. Create one per configuration and dispose it when finished, either with `using var client = ...` or an explicit `client.Dispose()`; requesting through a disposed client throws `ObjectDisposedException`. Resource readers are built once per client and return the same object on each access (`client.Contacts is client.Contacts`). `ContactNotes` and `CompanyNotes` are separate `NotesResource` instances bound to contact and company paths, and `client.Ecommerce` is a namespace with seven resource readers (`Stores`, `Customers`, `Orders`, `Products`, `Variants`, `Categories`, `Carts`). Resource objects are plain readers, not subclasses of `GistClient`.
+
+The `new GistClient(accessToken)` and `new GistClient(accessToken, options)` constructors create and own an HTTP transport with safe defaults: redirects disabled, cookies disabled, `ConnectTimeout` equal to `OpenTimeout`, automatic decompression disabled, and `HttpClient.Timeout` set to `Timeout.InfiniteTimeSpan`. `Dispose()` disposes the owned `HttpClient` and its handler.
+
+The `new GistClient(accessToken, httpClient)` and `new GistClient(accessToken, httpClient, options)` constructors are for applications that supply their own client, including one from `IHttpClientFactory`. The SDK never disposes or mutates the supplied `HttpClient`, its handler or its `DefaultRequestHeaders`; the application retains ownership and must configure the handler to meet the same requirements:
+
+```csharp
+using System.Net;
+using Gist.Api;
+
+using var httpClient = new HttpClient(new SocketsHttpHandler
+{
+    AllowAutoRedirect = false,
+    UseCookies = false,
+    ConnectTimeout = TimeSpan.FromSeconds(5),
+    AutomaticDecompression = DecompressionMethods.None,
+})
+{
+    Timeout = Timeout.InfiniteTimeSpan,
+};
+using var client = new GistClient(Environment.GetEnvironmentVariable("GIST_API_KEY")!, httpClient);
+```
+
+- **Disable redirects** (`AllowAutoRedirect = false` on `SocketsHttpHandler` or `HttpClientHandler`). The SDK must see redirects as 3xx responses so they raise `ApiException` and never forward credentials to a redirected destination.
+- **Do not add retry handlers or policies** (for example Polly handlers, custom retrying `DelegatingHandler`s or handler-level retries). The SDK owns the retry policy; an extra layer can replay a write after an uncertain delivery. Keep the handler and any delegating pipeline free of additional retries.
+- **Set `HttpClient.Timeout = Timeout.InfiniteTimeSpan`** so a competing overall client timeout does not race the SDK's `OpenTimeout`, `ReadTimeout` or retry budget.
+- **Match the handler's `ConnectTimeout` to `GistClientOptions.OpenTimeout`** (5 seconds by default). The SDK does not mutate an injected handler; the handler's connect timeout enforces the open timeout and supplies the pre-connection failure classification used by retries.
+- **Custom handlers and read-timeout start:** the SDK starts its read timeout when the request content begins to serialize (after connect on a network handler) or when response headers arrive. A custom handler or test double that neither serializes the request content nor returns response headers before blocking will not start the SDK read timeout, so it must serialize request content or return headers to start the read timeout. Production applications should use a real network handler such as `SocketsHttpHandler`.
+
+With `IHttpClientFactory`, configure the named client's handler and infinite `Timeout` in the factory registration, then pass the client returned by `CreateClient` to `new GistClient(accessToken, httpClient)`. The SDK does not dispose that factory-owned client.
+
+## Authentication
+
+Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint.
+
+OAuth access tokens work only on the resources an app's scopes cover; elsewhere the API returns `401` (`AuthenticationException`). The SDK does not perform OAuth authorization flows or token refresh; provide a ready access token.
+
+| Resource | OAuth token |
+| --- | --- |
+| `Contacts` (except `BatchStatusAsync`, `CompaniesAsync`, `AddCompanyAsync`, `RemoveCompanyAsync`) | Yes |
+| `Conversations` (including `SearchAsync`) | Yes |
+| `Events.ListAsync` | Yes |
+| `Tags` | Yes |
+| `Teams`, `Teammates` | Yes |
+| `client.TokenInfoAsync` | Yes, with any valid token |
+| Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, assets, news centers, news items, ecommerce | No: API key only |
+
+Read-only API keys allow GET requests and the allowlisted `Conversations.SearchAsync` (`POST /conversations/search`); any other POST, PATCH or DELETE call raises `PermissionException` (`403`).
+
+The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return `429` (`RateLimitException`); the client retries them as described under [Retries](#retries).
+
+## Cancellation
+
+Every network operation accepts an optional trailing `CancellationToken`. Cancellation is propagated as `OperationCanceledException` (including `TaskCanceledException`) during I/O, retry delays and paging; a canceled call is never retried and is not wrapped in `ConnectionException`. `Page.NextPageAsync` and `Page.AutoPagingAsync` accept the same token and do not prefetch pages after cancellation or early exit.
+
+```csharp
+using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+JsonElement? contact = await client.Contacts.FindAsync(42, cancellation.Token);
+```
+
+Local misuse validation happens before I/O and throws `ArgumentException` (also an `OperationCanceledException` if the token is already canceled before the request starts).
+
+## Contacts
+
+```csharp
+// List contacts (accepts query params such as page, per_page, order, order_by)
+Page contacts = await client.Contacts.ListAsync(new Dictionary<string, object?> { ["per_page"] = 50, ["page"] = 1 });
+foreach (JsonElement contact in contacts)
+{
+    Console.WriteLine(contact.GetProperty("email"));
+}
+
+// Find by id, email or user_id
+JsonElement? byId = await client.Contacts.FindAsync(42);
+JsonElement? byEmail = await client.Contacts.FindByAsync(email: "ada@example.com");
+JsonElement? byUserId = await client.Contacts.FindByAsync(userId: "user-123");
+
+// Create or update (upsert) by id, email or user_id
+JsonElement? created = await client.Contacts.CreateAsync(new Dictionary<string, object?>
+{
+    ["email"] = "ada@example.com",
+    ["name"] = "Ada Lovelace",
+});
+JsonElement? updated = await client.Contacts.CreateAsync(new Dictionary<string, object?>
+{
+    ["id"] = 42,
+    ["name"] = "Ada Byron",
+});
+JsonElement? byUser = await client.Contacts.CreateAsync(new Dictionary<string, object?>
+{
+    ["user_id"] = "user-123",
+    ["email"] = "ada@example.com",
+});
+
+// Delete by id, email or user_id.
+// Deletes run in the background: FindAsync can still return the contact for a few seconds.
+JsonElement? deleted = await client.Contacts.DeleteAsync(42);
+JsonElement? deletedByEmail = await client.Contacts.DeleteByAsync(email: "ada@example.com");
+JsonElement? deletedByUserId = await client.Contacts.DeleteByAsync(userId: "user-123");
+
+// Batch create and check the import status
+JsonElement? batch = await client.Contacts.BatchCreateAsync(new[]
+{
+    new Dictionary<string, object?> { ["email"] = "ada@example.com" },
+    new Dictionary<string, object?> { ["email"] = "grace@example.com" },
+});
+if (batch is JsonElement batchBody)
+{
+    JsonElement? batchStatus = await client.Contacts.BatchStatusAsync(batchBody.GetProperty("batch_id").GetString()!);
+}
+```
+
+`FindByAsync` and `DeleteByAsync` take exactly one of `email:` or `userId:` and throw `ArgumentException` otherwise; a missing, blank, `.` or `..` `id` also throws `ArgumentException`. `CreateAsync` sends `POST /contacts` for both creation and update, matching by `id`, then `user_id`, then `email`; an email-only contact creates a lead while `user_id` creates a user. `BatchCreateAsync` requires the `contacts` argument to be an array (a non-array throws `ArgumentException` before I/O), queues the import and returns the whole body; `BatchStatusAsync` returns the whole body unchanged, including import `errors`, because it has no expected marker.
+
+`Contacts.ListAsync` with `email` or `user_id` falls into the server's single-contact branch and produces an empty page because there is no `contacts` array; use `FindByAsync` instead.
+
+Companies a contact belongs to:
+
+```csharp
+// List the companies a contact belongs to
+Page contactCompanies = await client.Contacts.CompaniesAsync(42);
+
+// Add a company by id or external_id
+JsonElement? addedById = await client.Contacts.AddCompanyAsync(42, new Dictionary<string, object?> { ["id"] = 7 });
+JsonElement? addedByExternalId = await client.Contacts.AddCompanyAsync(42, new Dictionary<string, object?> { ["external_id"] = "acme-1" });
+
+// Remove a company from a contact
+JsonElement? removedCompany = await client.Contacts.RemoveCompanyAsync(42, 7);
+```
+
+## Conversations
+
+```csharp
+// List conversations (status, order, order_by, page, per_page,
+// updated_since, created_since, starting_after)
+Page conversations = await client.Conversations.ListAsync(new Dictionary<string, object?>
+{
+    ["status"] = "open",
+    ["per_page"] = 20,
+    ["page"] = 1,
+});
+Page byUpdated = await client.Conversations.ListAsync(new Dictionary<string, object?>
+{
+    ["order"] = "asc",
+    ["order_by"] = "updated_at",
+    ["updated_since"] = 1_700_000_000,
+});
+Page cursorPage = await client.Conversations.ListAsync(new Dictionary<string, object?> { ["starting_after"] = "opaque-cursor" });
+
+// Find, create and delete
+int conversationId = 101;
+JsonElement? conversation = await client.Conversations.FindAsync(conversationId);
+JsonElement? createdConversation = await client.Conversations.CreateAsync(new Dictionary<string, object?>
+{
+    ["from"] = new Dictionary<string, object?> { ["email"] = "ada@example.com" },
+    ["body"] = "Hello",
+});
+JsonElement? deletedConversation = await client.Conversations.DeleteAsync(conversationId);
+
+// Close, snooze and reopen a conversation
+JsonElement? closed = await client.Conversations.UpdateAsync(conversationId, new Dictionary<string, object?>
+{
+    ["state"] = "closed",
+    ["teammate_id"] = 9,
+});
+JsonElement? snoozed = await client.Conversations.UpdateAsync(conversationId, new Dictionary<string, object?>
+{
+    ["state"] = "snoozed",
+    ["snooze_until"] = 1_800_000_000,
+    ["teammate_id"] = 9,
+});
+JsonElement? reopened = await client.Conversations.UpdateAsync(conversationId, new Dictionary<string, object?>
+{
+    ["state"] = "open",
+    ["teammate_id"] = 9,
+});
+
+// Messages and replies (message_type "reply" or "note")
+Page messages = await client.Conversations.MessagesAsync(conversationId, new Dictionary<string, object?> { ["per_page"] = 50 });
+Page messagesWithNotes = await client.Conversations.MessagesAsync(conversationId, new Dictionary<string, object?> { ["with_notes"] = true });
+JsonElement? reply = await client.Conversations.ReplyAsync(conversationId, new Dictionary<string, object?>
+{
+    ["message_type"] = "reply",
+    ["from"] = new Dictionary<string, object?> { ["type"] = "teammate", ["teammate_id"] = 9 },
+    ["body"] = "Hi Ada!",
+});
+JsonElement? note = await client.Conversations.ReplyAsync(conversationId, new Dictionary<string, object?>
+{
+    ["message_type"] = "note",
+    ["from"] = new Dictionary<string, object?> { ["type"] = "teammate", ["teammate_id"] = 9 },
+    ["body"] = "Follow up next week",
+});
+
+// Assignment and priority
+JsonElement? assigned = await client.Conversations.AssignAsync(conversationId, new Dictionary<string, object?>
+{
+    ["teammate_id"] = 9,
+    ["assignee_id"] = 9,
+    ["assignee_type"] = "teammate",
+});
+JsonElement? unassigned = await client.Conversations.UnassignAsync(conversationId, new Dictionary<string, object?> { ["teammate_id"] = 9 }); // sends assignee_id: null
+JsonElement? prioritized = await client.Conversations.PrioritizeAsync(conversationId, new Dictionary<string, object?>
+{
+    ["teammate_id"] = 9,
+    ["priority"] = "priority",
+});
+
+// Conversation counts
+JsonElement? counts = await client.Conversations.CountsAsync();
+JsonElement? teamCounts = await client.Conversations.TeamCountsAsync();
+JsonElement? teammateCounts = await client.Conversations.TeammateCountsAsync();
+
+// Tag and untag a message
+JsonElement? tagged = await client.Conversations.TagAsync(conversationId, new Dictionary<string, object?>
+{
+    ["message_id"] = 500,
+    ["tags"] = "vip, trial",
+});
+// Conversation tags are separate from contact tags: take tag_id from the
+// conversation's "tags", not from Tags.ListAsync.
+JsonElement? untagged = await client.Conversations.UntagAsync(conversationId, new Dictionary<string, object?>
+{
+    ["message_id"] = 500,
+    ["tag_id"] = 12,
+});
+```
+
+`UnassignAsync` forces `assignee_id` to JSON `null` over any caller value without mutating the caller's dictionary. `UntagAsync` sends a DELETE with a JSON body and `Content-Type: application/json`. Literal wire keys such as `"from"` are preserved; there is no keyword mapping. Forced fields are applied to copies of caller attributes.
+
+### Search
+
+`SearchAsync(filterQuery, query)` sends `POST /conversations/search`. The JSON body always contains `filter_query`; `null` becomes `[]`. List options (`page`, `per_page`, `order`, `order_by`, `status`, `updated_since`, `created_since`, `starting_after`) go in the query string. `NextPageAsync` and `AutoPagingAsync` re-POST the exact original filter body to the link's path and query; they never switch to GET. Foreign link hosts are ignored and resolved to the configured `BaseUrl`, so the token never goes to the link host. POST search is not retried after a 503.
+
+```csharp
+var filterQuery = new[]
+{
+    new Dictionary<string, object?>
+    {
+        ["criteria"] = new[]
+        {
+            new Dictionary<string, object?> { ["key"] = "state", ["operator"] = "=", ["value"] = "open" },
+        },
+    },
+};
+Page results = await client.Conversations.SearchAsync(filterQuery, new Dictionary<string, object?> { ["per_page"] = 50 });
+Page? nextResults = await results.NextPageAsync();
+await foreach (JsonElement conversation in results.AutoPagingAsync())
+{
+    Console.WriteLine(conversation.GetProperty("id"));
+}
+```
+
+The first argument is `filter_query`; see the API reference for [`filter_query`](https://developers.getgist.com/api/#search-conversations).
+
+## Events
+
+```csharp
+// List events; event_type "all" includes built-in events
+Page events = await client.Events.ListAsync(new Dictionary<string, object?> { ["event_type"] = "all", ["per_page"] = 50 });
+
+// Track an event
+JsonElement? tracked = await client.Events.TrackAsync(new Dictionary<string, object?>
+{
+    ["event_name"] = "Clicked Signup Button",
+    ["email"] = "ada@example.com",
+    ["properties"] = new Dictionary<string, object?> { ["plan"] = "pro" },
+});
+```
+
+`Events.TrackAsync` is API key only.
+
+## Tags
+
+```csharp
+// List, create and rename tags
+Page tags = await client.Tags.ListAsync(new Dictionary<string, object?> { ["per_page"] = 50 });
+JsonElement? tag = await client.Tags.CreateAsync("VIP");
+if (tag is JsonElement createdTag)
+{
+    JsonElement? renamed = await client.Tags.UpdateAsync(createdTag.GetProperty("id").GetInt64(), "VIP customers");
+    JsonElement? deletedTag = await client.Tags.DeleteAsync(createdTag.GetProperty("id").GetInt64());
+}
+
+// Tag contacts (creates the tag if needed); pass id: to use an existing tag
+JsonElement? taggedContact = await client.Tags.TagContactsAsync(
+    "VIP",
+    new[] { new Dictionary<string, object?> { ["email"] = "ada@example.com" } });
+JsonElement? taggedExisting = await client.Tags.TagContactsAsync(
+    "VIP",
+    new[]
+    {
+        new Dictionary<string, object?> { ["id"] = 42 },
+        new Dictionary<string, object?> { ["user_id"] = "user-123" },
+    },
+    id: 727);
+
+// Remove a tag from contacts
+JsonElement? untaggedContact = await client.Tags.UntagContactsAsync(
+    "VIP",
+    new[] { new Dictionary<string, object?> { ["email"] = "ada@example.com" } });
+JsonElement? untaggedExisting = await client.Tags.UntagContactsAsync(
+    "VIP",
+    new[] { new Dictionary<string, object?> { ["id"] = 42 } },
+    id: 727);
+```
+
+`Tags.CreateAsync` and `Tags.UpdateAsync` require a non-blank `name`; `UpdateAsync` sends the positional `id` and `name`. `TagContactsAsync` and `UntagContactsAsync` require a non-blank `name` and a non-empty `contacts` array of maps, and omit an optional `id` when it is `null`. `UntagContactsAsync` forces `untag: true` on string-keyed copies without mutating caller inputs. Tag list metadata is read from `page` when `pages` is absent.
+
+## Subscription types
+
+```csharp
+Page subscriptionTypes = await client.SubscriptionTypes.ListAsync();
+JsonElement? subscriptionType = await client.SubscriptionTypes.FindAsync(43);
+
+// Subscribe or unsubscribe a contact by email, user_id or contact_id
+JsonElement? subscribedByEmail = await client.SubscriptionTypes.SubscribeAsync(43, new Dictionary<string, object?> { ["email"] = "ada@example.com" });
+JsonElement? subscribedByUserId = await client.SubscriptionTypes.SubscribeAsync(43, new Dictionary<string, object?> { ["user_id"] = "user-123" });
+JsonElement? subscribedByContactId = await client.SubscriptionTypes.SubscribeAsync(43, new Dictionary<string, object?> { ["contact_id"] = 42 });
+JsonElement? unsubscribed = await client.SubscriptionTypes.UnsubscribeAsync(43, new Dictionary<string, object?> { ["email"] = "ada@example.com" });
+```
+
+`SubscribeAsync` forces `subscribed_status: true` and `UnsubscribeAsync` forces `subscribed_status: false`. Both return the whole contact body from the response; they have no expected marker, so HTTP 200 bodies with `errors` are returned unchanged. These operations and subscription type list/find are API key only and not paginated.
+
+## Segments
+
+```csharp
+Page segments = await client.Segments.ListAsync(new Dictionary<string, object?> { ["page"] = 1, ["per_page"] = 20, ["include_count"] = true });
+JsonElement? segment = await client.Segments.FindAsync(7, new Dictionary<string, object?> { ["include_count"] = true });
+```
+
+## Forms
+
+```csharp
+Page forms = await client.Forms.ListAsync(new Dictionary<string, object?> { ["page"] = 1, ["per_page"] = 20 });
+JsonElement? form = await client.Forms.FindAsync(42161287);
+Page submissions = await client.Forms.SubmissionsAsync(42161287, new Dictionary<string, object?>
+{
+    ["page"] = 1,
+    ["per_page"] = 50,
+    ["subscription_state"] = "active",
+});
+JsonElement? formSubscription = await client.Forms.SubscribeAsync(42161287, new Dictionary<string, object?>
+{
+    ["fields"] = new Dictionary<string, object?> { ["name"] = "Ada", ["email"] = "ada@example.com" },
+});
+```
+
+`Forms.FindAsync` sends `form_id` as a query parameter. `Forms.SubscribeAsync` accepts a `fields` object containing at least `email` and returns the flat acknowledgement or redirect object including `confirmation_pending`; it has no expected marker, so HTTP 200 error bodies are returned unchanged. Forms operations are API key only.
+
+## Campaigns
+
+```csharp
+Page campaigns = await client.Campaigns.ListAsync(new Dictionary<string, object?> { ["page"] = 1, ["per_page"] = 20 });
+JsonElement? campaign = await client.Campaigns.FindAsync(39);
+JsonElement? campaignSubscribed = await client.Campaigns.SubscribeAsync(39, new Dictionary<string, object?> { ["email"] = "ada@example.com" });
+JsonElement? campaignSubscribedByUserId = await client.Campaigns.SubscribeAsync(39, new Dictionary<string, object?> { ["user_id"] = "user-123" });
+JsonElement? campaignUnsubscribed = await client.Campaigns.UnsubscribeAsync(3, new Dictionary<string, object?> { ["email"] = "jane@example.com" });
+```
+
+`SubscribeAsync` forces the positional `id`; `UnsubscribeAsync` forces `id` and `unsubscribed: true`. Both return the whole response body including the `campaign` wrapper and have no expected marker. Campaigns are API key only.
+
+## Teams
+
+```csharp
+Page teams = await client.Teams.ListAsync();
+JsonElement? team = await client.Teams.FindAsync(814865);
+```
+
+Teams are not paginated: the page object has empty `Pages` and `HasNextPage` is false.
+
+## Teammates
+
+```csharp
+Page teammates = await client.Teammates.ListAsync();
+JsonElement? teammate = await client.Teammates.FindAsync(9539);
+JsonElement? teammateByEmail = await client.Teammates.FindByAsync("agent@example.com");
+```
+
+Until the API is fixed:
+
+- When no active teammate matches, `Teammates.FindAsync` and `Teammates.FindByAsync` raise `ServerException` (the API answers HTTP 500 instead of 404). Teams and teammates are not paginated.
+
+## Companies
+
+```csharp
+// List companies (external_id and domain aren't filters: use FindByAsync)
+Page companies = await client.Companies.ListAsync(new Dictionary<string, object?> { ["page"] = 1, ["per_page"] = 20 });
+
+// Find by id, external_id or domain
+JsonElement? company = await client.Companies.FindAsync(7);
+JsonElement? companyByExternalId = await client.Companies.FindByAsync(externalId: "acme-1");
+JsonElement? companyByDomain = await client.Companies.FindByAsync(domain: "acme.com");
+
+// Create or update: matches an existing company by external_id, then domain
+JsonElement? createdCompany = await client.Companies.CreateAsync(new Dictionary<string, object?>
+{
+    ["external_id"] = "acme-1",
+    ["name"] = "Acme",
+    ["domain"] = "acme.com",
+});
+
+// Update and delete
+JsonElement? updatedCompany = await client.Companies.UpdateAsync(7, new Dictionary<string, object?> { ["name"] = "Acme Inc" });
+JsonElement? deletedCompany = await client.Companies.DeleteAsync(7);
+
+// List a company's contacts
+Page companyContacts = await client.Companies.ContactsAsync(7);
+
+// Company properties (custom fields)
+Page companyProperties = await client.CompanyProperties.ListAsync();
+JsonElement? companyProperty = await client.CompanyProperties.CreateAsync(new Dictionary<string, object?>
+{
+    ["name"] = "Monthly Spend",
+    ["data_type"] = "number",
+    ["description"] = "MRR in USD",
+});
+```
+
+`Companies.ListAsync` rejects `external_id` and `domain` locally with `ArgumentException` pointing to `Companies.FindByAsync`; `Companies.FindByAsync` requires exactly one non-blank `externalId` or `domain`. `Companies.CreateAsync` upserts by `external_id` then normalized domain and returns the unwrapped company; conflicting identifiers raise plain `ApiException` with status 409. `Companies.DeleteAsync` returns the pre-delete company. Company operations are API key only.
+
+## Notes
+
+```csharp
+// Notes on a contact
+Page contactNotes = await client.ContactNotes.ListAsync(42);
+
+// Create a note; author_id is a teammate id
+JsonElement? note = await client.ContactNotes.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["content"] = "Called about renewal",
+    ["author_id"] = 9,
+});
+
+// Find, update and delete a note
+JsonElement? foundNote = await client.ContactNotes.FindAsync(42, 5);
+JsonElement? updatedNote = await client.ContactNotes.UpdateAsync(42, 5, new Dictionary<string, object?> { ["content"] = "Updated note" });
+JsonElement? deletedNote = await client.ContactNotes.DeleteAsync(42, 5);
+```
+
+`client.CompanyNotes` takes a company id the same way:
+
+```csharp
+Page companyNotes = await client.CompanyNotes.ListAsync(7);
+JsonElement? companyNote = await client.CompanyNotes.CreateAsync(7, new Dictionary<string, object?>
+{
+    ["content"] = "Renewal is next month",
+    ["author_id"] = 9,
+});
+```
+
+Parent IDs are positional and parent-first; errors name the parent (`contact_id` or `company_id`). Notes are API key only.
+
+## Pipelines and stages
+
+```csharp
+// Pipelines
+Page pipelines = await client.Pipelines.ListAsync();
+JsonElement? pipeline = await client.Pipelines.FindAsync(3);
+JsonElement? createdPipeline = await client.Pipelines.CreateAsync(new Dictionary<string, object?>
+{
+    ["name"] = "Sales",
+    ["stages"] = new[]
+    {
+        new Dictionary<string, object?> { ["name"] = "Lead", ["probability"] = 10 },
+        new Dictionary<string, object?> { ["name"] = "Won", ["probability"] = 100 },
+    },
+});
+JsonElement? updatedPipeline = await client.Pipelines.UpdateAsync(3, new Dictionary<string, object?> { ["name"] = "Sales" });
+// Deleting a pipeline that still has deals raises ApiException with status 409.
+JsonElement? deletedPipeline = await client.Pipelines.DeleteAsync(3);
+
+// Stages belong to a pipeline
+Page stages = await client.Stages.ListAsync(3);
+JsonElement? stage = await client.Stages.FindAsync(3, 11);
+JsonElement? createdStage = await client.Stages.CreateAsync(3, new Dictionary<string, object?>
+{
+    ["name"] = "Demo",
+    ["probability"] = 50,
+});
+JsonElement? updatedStage = await client.Stages.UpdateAsync(3, 11, new Dictionary<string, object?> { ["name"] = "Demo booked" });
+JsonElement? deletedStage = await client.Stages.DeleteAsync(3, 11);
+```
+
+Pipelines and stages are not paginated; list pages have empty metadata. A pipeline with deals raises `ApiException` status 409 with code `not_empty`; deleting the default pipeline or changing won/lost stage probability or position raises `UnprocessableEntityException`. These operations are API key only.
+
+## Deals
+
+```csharp
+// List deals (external_id isn't a filter: use FindByAsync)
+Page deals = await client.Deals.ListAsync(new Dictionary<string, object?> { ["pipeline_id"] = 3, ["status"] = "open" });
+
+// Find by id or external_id
+JsonElement? deal = await client.Deals.FindAsync(21);
+JsonElement? dealByExternalId = await client.Deals.FindByAsync(externalId: "crm-21");
+
+// Create or update: matches an existing deal by external_id
+JsonElement? createdDeal = await client.Deals.CreateAsync(new Dictionary<string, object?>
+{
+    ["external_id"] = "crm-21",
+    ["name"] = "Acme renewal",
+    ["stage_id"] = 11,
+    ["amount"] = 4990,
+});
+
+// Update and delete
+JsonElement? updatedDeal = await client.Deals.UpdateAsync(21, new Dictionary<string, object?> { ["amount"] = 5000 });
+JsonElement? deletedDeal = await client.Deals.DeleteAsync(21);
+```
+
+`Deals.ListAsync` rejects `external_id` locally with `ArgumentException` pointing to `Deals.FindByAsync`; `Deals.FindByAsync` requires a non-blank `externalId`. A new deal requires `name` and `stage_id`; `amount` defaults to `0`. Updating `contact_ids` replaces the deal's linked contacts, and `custom_properties` merges with `null` deleting keys. Deals are API key only.
+
+## Articles and collections
+
+```csharp
+// IDs are the slug_id from the API responses
+Page published = await client.Articles.ListAsync(new Dictionary<string, object?> { ["status"] = "published" });
+JsonElement? article = await client.Articles.FindAsync("how-to-reset");
+Page articleSearch = await client.Articles.SearchAsync(new Dictionary<string, object?> { ["search_text"] = "refund" });
+JsonElement? settings = await client.Articles.SettingsAsync();
+
+// Create, update and delete articles; parent_id is the collection's id
+JsonElement? createdArticle = await client.Articles.CreateAsync(new Dictionary<string, object?>
+{
+    ["parent_id"] = 2,
+    ["translations"] = new Dictionary<string, object?>
+    {
+        ["en"] = new Dictionary<string, object?>
+        {
+            ["title"] = "Refunds",
+            ["description"] = "How refunds work",
+            ["html_text"] = "<p>…</p>",
+            ["status"] = "draft",
+            ["author_id"] = 9,
+        },
+    },
+});
+JsonElement? updatedArticle = await client.Articles.UpdateAsync("how-to-reset", new Dictionary<string, object?>
+{
+    ["translations"] = new Dictionary<string, object?>
+    {
+        ["en"] = new Dictionary<string, object?>
+        {
+            ["title"] = "Refund policy",
+            ["html_text"] = "<p>…</p>",
+            ["status"] = "published",
+            ["author_id"] = 9,
+        },
+    },
+});
+JsonElement? deletedArticle = await client.Articles.DeleteAsync("how-to-reset"); // removes every translation; => {"message": ...}
+
+// Collections
+Page collections = await client.Collections.ListAsync();
+JsonElement? collection = await client.Collections.FindAsync("getting-started");
+JsonElement? createdCollection = await client.Collections.CreateAsync(new Dictionary<string, object?>
+{
+    ["translations"] = new Dictionary<string, object?>
+    {
+        ["en"] = new Dictionary<string, object?> { ["name"] = "Billing" },
+    },
+    ["parent_collection_id"] = "getting-started",
+});
+// Collections.UpdateAsync currently returns HTTP 500 from the API (fixed server-side separately).
+JsonElement? updatedCollection = await client.Collections.UpdateAsync("getting-started", new Dictionary<string, object?>
+{
+    ["translations"] = new Dictionary<string, object?>
+    {
+        ["en"] = new Dictionary<string, object?> { ["name"] = "Getting started" },
+    },
+});
+JsonElement? deletedCollection = await client.Collections.DeleteAsync("getting-started"); // => {"message": ...}
+```
+
+Until the API is fixed:
+
+- `Articles.ListAsync` without `status` returns only drafts; pass `["status"] = "published"` for published articles.
+- `Articles.ListAsync` with `["collection_id"]` raises `ServerException` (HTTP 500).
+- The page links of `Articles.SearchAsync` drop `search_text` and other unlisted filters, so `NextPageAsync` and `AutoPagingAsync` return unfiltered results. Work around it by passing `["page"]` explicitly on each `Articles.SearchAsync` call with the original `["search_text"]`.
+- `Collections.UpdateAsync` currently returns HTTP 500 from the API (tracked in external-api issue #97); skip it in live runs until the API is fixed.
+
+Article and collection IDs are `slug_id` strings; `parent_id` and `secondary_ids` on articles and `parent_collection_id` on collections are collection IDs. Article translations require `title`, `html_text`, `author_id` and default to `status` `"draft"`; collection translations are locale maps with `name`, `description` and `icon`. `Articles.SearchAsync` uses `GET /articles/search`, filters with `language` (not `locale`), and returns only published articles. Deleting articles or collections returns the whole `{"message": ...}` body. Create/update validation failures sometimes arrive as HTTP 200 with `errors` and raise `UnprocessableEntityException` retaining status 200. Content resources are API key only.
+
+## Assets
+
+```csharp
+// Upload a file by path; the result has url, content_type and size
+JsonElement? asset = await client.Assets.UploadAsync("cover.png");
+
+// Or pass a readable stream and content type
+await using FileStream file = File.OpenRead("cover.png");
+JsonElement? uploadedStream = await client.Assets.UploadAsync(file, contentType: "image/png");
+```
+
+`UploadAsync(file, filename, contentType)` accepts a path string, a readable `Stream`, and optional `filename` and `contentType`. A path is read once in binary mode and the path is inferred as the default filename; a caller stream is read once to the end and left open (not closed or rewound) by the SDK, using the basename of a `FileStream.Name` when available or `upload` otherwise. The default content type is `application/octet-stream`. Multipart part headers sanitise filenames by removing CR/LF and replacing `"` with `%22` and `\` with `%5C`; CR/LF is removed from the content type. The request sends one in-memory multipart part named `file` with a random `GistAPI-<32 hex>` boundary, exact byte `Content-Length`, and no JSON fields. The API accepts JPEG, PNG, GIF and WebP files up to 5 MB and sniffs content; an oversized file returns HTTP 413 as plain `ApiException`. Uploads are POSTs and are not retried after a 503 or read timeout (429 and proven pre-connection failures still follow the retry rules using identical multipart bytes). Assets are API key only.
+
+## News
+
+```csharp
+// News centers
+Page newsCenters = await client.NewsCenters.ListAsync();
+JsonElement? newsCenter = await client.NewsCenters.FindAsync(1);
+
+// News items in a news center
+Page newsItems = await client.NewsItems.ListAsync(1, new Dictionary<string, object?> { ["status"] = "live" });
+JsonElement? newsItem = await client.NewsItems.FindAsync(1, 4);
+// cover_image_url can be an Assets.UploadAsync url.
+JsonElement? createdNewsItem = await client.NewsItems.CreateAsync(1, new Dictionary<string, object?>
+{
+    ["author_id"] = 9,
+    ["status"] = "draft",
+    ["translations"] = new Dictionary<string, object?>
+    {
+        ["en"] = new Dictionary<string, object?> { ["title"] = "New reports", ["content"] = "<p>…</p>" },
+    },
+});
+JsonElement? updatedNewsItem = await client.NewsItems.UpdateAsync(1, 4, new Dictionary<string, object?>
+{
+    ["translations"] = new Dictionary<string, object?>
+    {
+        ["en"] = new Dictionary<string, object?> { ["title"] = "Updated reports" },
+    },
+});
+JsonElement? deletedNewsItem = await client.NewsItems.DeleteAsync(1, 4);
+```
+
+News centers are not paginated. News item status transitions are server-validated (`draft`, `live`, `paused`); deletes return the whole `{"message": ...}` body. News operations are API key only.
+
+## Ecommerce
+
+```csharp
+// client.Ecommerce groups the ecommerce resources. Stores are identified by the
+// store_id the API returns; customers, products, variants, categories and orders
+// by the ids you send when you create them. Only stores can be listed, and only
+// carts can be deleted.
+JsonElement? store = await client.Ecommerce.Stores.CreateAsync(new Dictionary<string, object?>
+{
+    ["name"] = "Acme Store",
+    ["domain"] = "https://shop.acme.com",
+    ["currency_code"] = "USD",
+});
+string storeId = store?.GetProperty("store_id").GetString() ?? throw new InvalidOperationException("Missing store_id");
+Page stores = await client.Ecommerce.Stores.ListAsync();
+JsonElement? foundStore = await client.Ecommerce.Stores.FindAsync(storeId);
+JsonElement? updatedStore = await client.Ecommerce.Stores.UpdateAsync(storeId, new Dictionary<string, object?> { ["name"] = "Acme" });
+
+JsonElement? customer = await client.Ecommerce.Customers.CreateAsync(storeId, new Dictionary<string, object?>
+{
+    ["customer_id"] = "c1",
+    ["email_address"] = "ada@example.com",
+    ["first_name"] = "Ada",
+});
+JsonElement? foundCustomer = await client.Ecommerce.Customers.FindAsync(storeId, "c1");
+JsonElement? updatedCustomer = await client.Ecommerce.Customers.UpdateAsync(storeId, "c1", new Dictionary<string, object?> { ["last_name"] = "Lovelace" });
+
+JsonElement? category = await client.Ecommerce.Categories.CreateAsync(storeId, new Dictionary<string, object?>
+{
+    ["category_id"] = "cat1",
+    ["name"] = "Widgets",
+});
+JsonElement? foundCategory = await client.Ecommerce.Categories.FindAsync(storeId, "cat1");
+JsonElement? updatedCategory = await client.Ecommerce.Categories.UpdateAsync(storeId, "cat1", new Dictionary<string, object?> { ["name"] = "Widgets and gadgets" });
+
+JsonElement? product = await client.Ecommerce.Products.CreateAsync(storeId, new Dictionary<string, object?>
+{
+    ["product_id"] = "p1",
+    ["title"] = "Widget",
+    ["price"] = 1000,
+});
+JsonElement? foundProduct = await client.Ecommerce.Products.FindAsync(storeId, "p1");
+JsonElement? updatedProduct = await client.Ecommerce.Products.UpdateAsync(storeId, "p1", new Dictionary<string, object?> { ["price"] = 1200 });
+
+JsonElement? variant = await client.Ecommerce.Variants.CreateAsync(storeId, "p1", new Dictionary<string, object?>
+{
+    ["product_variant_id"] = "v1",
+    ["title"] = "Large widget",
+    ["price"] = 1200,
+});
+JsonElement? foundVariant = await client.Ecommerce.Variants.FindAsync(storeId, "p1", "v1");
+JsonElement? updatedVariant = await client.Ecommerce.Variants.UpdateAsync(storeId, "p1", "v1", new Dictionary<string, object?> { ["price"] = 1300 });
+
+var lineItems = new[]
+{
+    new Dictionary<string, object?>
+    {
+        ["product_id"] = "p1",
+        ["product_variant_id"] = "v1",
+        ["quantity"] = 1,
+        ["price"] = 1200,
+    },
+};
+
+// Create or replace the customer's active cart, then remove it.
+JsonElement? cart = await client.Ecommerce.Carts.CreateAsync(storeId, "c1", new Dictionary<string, object?>
+{
+    ["currency_code"] = "USD",
+    ["order_total"] = 1200,
+    ["line_items"] = lineItems,
+    ["checkout_url"] = "https://shop.acme.com/cart",
+});
+JsonElement? deletedCart = await client.Ecommerce.Carts.DeleteAsync(storeId, "c1");
+
+// Orders need processed_at; updates must send line_items too.
+JsonElement? order = await client.Ecommerce.Orders.CreateAsync(storeId, new Dictionary<string, object?>
+{
+    ["order_id"] = "o1",
+    ["customer_id"] = "c1",
+    ["currency_code"] = "USD",
+    ["order_total"] = 1200,
+    ["financial_status"] = "pending",
+    ["processed_at"] = "2026-12-18T10:00:00",
+    ["line_items"] = lineItems,
+});
+JsonElement? updatedOrder = await client.Ecommerce.Orders.UpdateAsync(storeId, "o1", new Dictionary<string, object?>
+{
+    ["financial_status"] = "paid",
+    ["line_items"] = lineItems,
+});
+```
+
+`client.Ecommerce` is a namespace with seven resource readers (`Stores`, `Customers`, `Orders`, `Products`, `Variants`, `Categories`, `Carts`). `Stores` is the only list method and its page has empty metadata; only carts can be deleted, at `DELETE /ecommerce/stores/:store_id/customers/:customer_id/cart`. Order updates must include `line_items` too. Ecommerce operations are API key only.
+
+## Workspace
+
+```csharp
+JsonElement? tokenInfo = await client.TokenInfoAsync();
+// => {"workspace_id": "abcd1234", "token_type": "api_key", "expires_in": 0}
+if (tokenInfo is not JsonElement body
+    || !body.TryGetProperty("workspace_id", out JsonElement workspaceId)
+    || workspaceId.GetString() != "abcd1234")
+{
+    throw new InvalidOperationException("Unexpected Gist workspace");
+}
+```
+
+The workspace comes from the authenticated token; there is no public workspace ID or secret parameter. Any valid token, including OAuth and read-only API keys, can call `TokenInfoAsync`. The expected marker is `workspace_id`; an empty 2xx body returns `null`, and a 200 body with `errors` but no `workspace_id` raises `UnprocessableEntityException` with status 200.
+
+Workspace safety: credentials are scoped to one workspace, and the client takes no workspace ID or secret parameter. Treat API keys and OAuth tokens as workspace secrets: never print, log, commit or share them, and never include them in source, URLs or diagnostics. Do not use a production or shared owner workspace credential for experiments or live tests. Before any live write, call `TokenInfoAsync` and abort unless `workspace_id` equals the intended workspace. The manual smoke run refuses CI environments and missing credentials, requires `GIST_API_KEY`, calls `TokenInfoAsync` first and aborts before any write unless `workspace_id` is exactly the demo workspace `4uowcpnl`; never run it with another workspace's credential. Demo writes and uploads may remain, so use it only on the demo workspace.
+
+## Pagination
+
+List methods return a `Page`, which wraps the records from **one page**. A page holds a read-only snapshot of the records array and the pagination metadata from the response (`pages`, falling back to `page`, otherwise `{}`). Unpaginated endpoints (subscription types, teams, teammates, company properties, contact companies, pipelines, stages, news centers and ecommerce stores) still return a `Page` with empty `Pages` and `HasNextPage` false.
+
+A page supports ordinary iteration without network I/O, `Records`, `Count`, indexing (`page[0]`), `Pages`, `HasNextPage`, `NextPageAsync` and lazy `AutoPagingAsync`. It implements `IReadOnlyList<JsonElement>`.
+
+- Plain `foreach`, `Count`, indexing and reading `Pages`/`HasNextPage` never perform network I/O.
+- `NextPageAsync` returns `null` when there is no non-empty string `next` link; otherwise it fetches exactly one page through the server-provided link and returns a new `Page`.
+- `AutoPagingAsync` starts with the current page's records and lazily fetches later pages as iteration advances. It stops when there is no next link or a link repeats, and cancellation or early `break`/`return` does not prefetch.
+- Links accept relative links and absolute `http`/`https` links. Invalid or unsupported links (for example `mailto:` or opaque schemes) raise `GistException` before any request. Only the link's path and query are used on the configured `BaseUrl`; the link's host, userinfo and scheme are ignored, so a token is never sent to a foreign host. The configured base path prefix is preserved exactly once. `NextPageAsync` and auto-paging use the same retry, error, marker and parsing rules as direct calls; list page fetches expect the records key, so an HTTP 200 `errors` body raises `UnprocessableEntityException`. POST search links are re-POSTed with the original body, never fetched with GET.
+
+```csharp
+Page page = await client.Contacts.ListAsync(new Dictionary<string, object?> { ["per_page"] = 2 });
+
+foreach (JsonElement contact in page)
+{
+    Console.WriteLine(contact.GetProperty("email"));
+}
+Console.WriteLine(page.Count);
+Console.WriteLine(page[0].GetProperty("email")); // indexing never fetches
+if (page.HasNextPage)
+{
+    Page? nextPage = await page.NextPageAsync();
+    if (nextPage is not null)
+    {
+        foreach (JsonElement contact in nextPage)
+        {
+            Console.WriteLine(contact.GetProperty("email"));
+        }
+    }
+}
+
+using var cancellation = new CancellationTokenSource();
+await foreach (JsonElement contact in page.AutoPagingAsync(cancellation.Token))
+{
+    Console.WriteLine(contact.GetProperty("email"));
+}
+```
+
+### Conversations cursor
+
+`Conversations.ListAsync` accepts `starting_after` for cursor pagination. Send the same `order` and `order_by` with every request; cursors only work with `order_by` `"updated_at"` or `"created_at"`. When more rows exist, `pages` contains `starting_after` (alongside a `next` link):
+
+```csharp
+var query = new Dictionary<string, object?>
+{
+    ["order"] = "asc",
+    ["order_by"] = "updated_at",
+    ["updated_since"] = 1_700_000_000,
+};
+while (true)
+{
+    Page conversations = await client.Conversations.ListAsync(query);
+    foreach (JsonElement conversation in conversations)
+    {
+        Console.WriteLine(conversation.GetProperty("id"));
+    }
+
+    if (!conversations.Pages.TryGetValue("starting_after", out JsonElement cursor)
+        || cursor.ValueKind != JsonValueKind.String
+        || string.IsNullOrEmpty(cursor.GetString()))
+    {
+        break;
+    }
+
+    query["starting_after"] = cursor.GetString();
+}
+```
+
+`NextPageAsync` and `AutoPagingAsync` also work for conversations because they follow `pages["next"]`, which already carries the cursor and filters. Invalid or mismatched cursor queries return HTTP 400 `BadRequestException` with the server message. `Conversations.SearchAsync` preserves its POST body across pages; see [Search](#search).
+
+## Errors
+
+All SDK errors inherit from `GistException`. Invalid arguments raise `ArgumentException` before any HTTP request. Put both the call and the await inside the try block since validation can throw immediately or return a faulted task. Pass an empty dictionary when a method requires attributes and you have none.
+
+| Class | HTTP status | Notes |
+| --- | --- | --- |
+| `GistException` | — | Base class for all SDK errors. |
+| `ApiException` | any non-2xx | Base API error class; other statuses including 409, 413 and 3xx raise it directly. Exposes `Status`, `Headers` (lowercase keys), `Body`, `Errors` (only object entries from `errors`), `Code` and `Message`. |
+| `BadRequestException` | 400 | |
+| `AuthenticationException` | 401 | Invalid token, or an OAuth token on a resource it cannot access. |
+| `PermissionException` | 403 | Also raised when a read-only API key attempts a write other than `Conversations.SearchAsync`. |
+| `NotFoundException` | 404 | |
+| `UnprocessableEntityException` | 422, or 200 with `errors` | Also raised when the API answers HTTP 200 with an `errors` body instead of the expected record or list key (`Status` stays 200). |
+| `RateLimitException` | 429 | Adds nullable `Limit` (`long?`) and `ResetAt` (`DateTimeOffset?`) parsed from `X-RateLimit-Limit` and `X-RateLimit-Reset`; invalid or absent values yield `null`. |
+| `ServerException` | 5xx | |
+| `ConnectionException` | — | Timeouts, refused connections, DNS and TLS failures; the original exception is available as `InnerException` and its type and message are included in `Message`. |
+
+Some API failures come back as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record or list key and gets that instead, it raises `UnprocessableEntityException` whose message is the first error message in the body, or `The API returned errors with HTTP 200` when the body has none. The presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`Contacts.BatchStatusAsync`, `SubscriptionTypes.SubscribeAsync`, `SubscriptionTypes.UnsubscribeAsync`, `Forms.SubscribeAsync`, `Campaigns.SubscribeAsync`, `Campaigns.UnsubscribeAsync`) return such bodies unchanged. Whole-body marker operations (`TokenInfoAsync` expects `workspace_id`, `Contacts.BatchCreateAsync` expects `batch_id`, and deletes of articles, collections and news items expect `message`) raise the same `UnprocessableEntityException`.
+
+Error messages use the first structured error's `code` and `message`, then the first usable string when there are no structured errors, then top-level `message`, top-level `error`, and finally `HTTP <status>` (or `The API returned errors with HTTP <status>` for HTTP 200 error bodies). Non-JSON error bodies preserve the raw body and fallback status message. An empty 2xx response returns `null` before list wrapping (an empty page for list methods); invalid nonempty JSON in a 2xx response raises plain `ApiException` with message `Invalid JSON in response (HTTP <status>)` and is not retried. Non-object 2xx JSON is returned unchanged or wraps as an empty page, never as a field error.
+
+Misuse raises `ArgumentException` for invalid values (a null or blank ID, a null parent ID such as `contact_id is required`, `FindByAsync` with zero or two identifiers, invalid client options) and `GistException` for malformed pagination links before any request.
+
+```csharp
+try
+{
+    await client.Contacts.FindAsync(42);
+}
+catch (NotFoundException error)
+{
+    Console.WriteLine($"Contact not found (HTTP {error.Status}): {error.Message}");
+}
+catch (RateLimitException error)
+{
+    Console.WriteLine($"Rate limited; limit={error.Limit} reset_at={error.ResetAt}");
+}
+catch (ApiException error)
+{
+    Console.WriteLine($"API error (HTTP {error.Status}): {error.Message} code={error.Code}");
+}
+catch (ConnectionException error)
+{
+    Console.WriteLine($"Could not reach Gist: {error.Message} (caused by {error.InnerException?.GetType().Name})");
+}
+```
+
+## Retries
+
+The client makes up to `MaxRetries` extra attempts (default `2`; `0` disables retries). All retry reasons in a call share one attempt budget, so a call makes at most `MaxRetries + 1` total attempts; after the last attempt the final error is raised (`ApiException` subclass or `ConnectionException`). Hidden transport retries are disabled for the owned client, and an injected client must not add retry handlers or policies.
+
+- **429 on any method** waits until the `X-RateLimit-Reset` timestamp when it is in the future, capped at 10 seconds; without that header, or when the timestamp is invalid or in the past, it uses the exponential fallback (1 second, 2 seconds, 4, 8, then capped at 10 seconds).
+- **Connection never established** (open/connect timeout, refused connection, DNS failure, host unreachable during connect) on any method retries with backoff `0.5 s × 2^attempt` plus up to 25% positive jitter, capped at 10 seconds.
+- **GET only** retries failures after the connection is open (read timeouts, connection resets, malformed or truncated responses, post-connect TLS errors) and `502`, `503` or `504` responses, with the same `0.5 s` exponential backoff and cap.
+- **TLS handshake or certificate verification failures while connecting** are never retried.
+- **POST, PATCH and DELETE are never retried** after the request may have reached the server: read timeouts, resets, lost responses and `502`, `503` or `504` raise immediately (a POST that gets 503 makes exactly one request, including uploads). `500` and other `4xx` responses are never retried; neither are 2xx invalid JSON or 2xx error bodies, or 3xx responses.
+- Caller cancellation is never retried, and cancellation during a retry delay propagates immediately. Multipart uploads that are safely retried reuse the identical prepared body bytes.
+
+## Thread safety
+
+One open `GistClient` can be shared across threads and concurrent independent tasks. Resource readers are built once and hold no mutable per-request state; each request gets its own `HttpRequestMessage` and per-request headers, and tokens and configuration are isolated per client instance. An injected `HttpClient` can be shared, but configure its handler and `Timeout` before the first request and do not mutate its properties or `DefaultRequestHeaders` afterward. The SDK never mutates supplied client headers. Dispose a client only after its requests and pages are finished; owned transport resources are disposed deterministically, while an injected `HttpClient` remains the caller's responsibility.
+
+## Supported .NET versions
+
+.NET 10 (LTS) only. The package targets `net10.0`; it has no runtime package dependencies and uses only the built-in `HttpClient`, `System.Text.Json` and async streams. There are no `netstandard2.0` or .NET 8 targets.
+
+## Development
+
+```sh
+dotnet restore
+dotnet format --verify-no-changes
+dotnet build -c Release -warnaserror
+dotnet test -c Release
+dotnet run --project tools/Parity -c Release
+dotnet pack src/Gist.Api -c Release -o artifacts
+```
+
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (130 operations and 442 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+
+`tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
+
+```sh
+dotnet run --project tools/Smoke
+```
+
+The smoke entry point refuses to run when CI environment variables are present, fails when `GIST_API_KEY` is missing, calls `TokenInfoAsync` first and aborts before any write unless `workspace_id` equals `4uowcpnl`. Load the demo credential into `GIST_API_KEY` through a secret manager before running the command. Keep the key out of shell history. The ecommerce customer alone uses a unique synthetic Mailinator address because the API validates its email domain. Mailinator inboxes are public. Use only synthetic data and never use another workspace's key. It requires zero failures and skips only `collections.update` (external-api issue #97) and data-dependent prerequisites matching the Ruby smoke expectations.
+
+## Releasing
+
+1. Update `Version` in `src/Gist.Api/Gist.Api.csproj` and add a matching dated section to `CHANGELOG.md`, for example `## 1.0.1 (2026-12-19)`. The changelog section must be dated as `## <version> (YYYY-MM-DD)`, non-empty, and unique; undated, `unreleased`, duplicate or missing sections fail the release guard. The 1.0.0 section is dated 2026-12-19.
+2. Merge the change to the default branch (`main`).
+3. Before tagging, run `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md` against the current Gist home contract. Adjust the path for your checkout. Require a clean comparison and all operation and case mappings. Standalone CI only has the bundled inventory.
+4. The owner pushes a tag matching the package version (`vX.Y.Z`), for example `git tag v1.0.1 && git push origin v1.0.1`. Never create the public repository, configure the publisher, push, merge, tag or publish without separate owner authorization.
+
+`.github/workflows/release.yml` runs on `v*` tags. Its guard job checks the tag commit is on `main`, checks `GITHUB_REF_NAME` equals `v` plus the `Version` in `src/Gist.Api/Gist.Api.csproj`, validates the package ID `Gist.Api`, requires exactly one matching dated `CHANGELOG.md` section and checks it has release notes. The verify job runs restore, `dotnet format --verify-no-changes`, `dotnet build -c Release -warnaserror`, `dotnet test -c Release` for both test projects, standalone parity, `dotnet pack src/Gist.Api -c Release -o artifacts`, archive inspection and a fresh local-package consumer build before uploading the verified package. The publish job downloads only that verified `.nupkg` and uses `NuGet/login@v1` with GitHub OIDC (`id-token: write` only on this job) to obtain a short-lived NuGet API key, then pushes to nuget.org; no persistent API key or publishing secret is stored. The workflow runs no live smoke or API writes.
+
+One-time setup: on nuget.org add a trusted publishing policy for `Gist.Api` with Repository Owner `gistplatform`, Repository `gist-api-dotnet`, Workflow File `release.yml`, and no environment. In GitHub, set repository variable `NUGET_USER` to the NuGet.org profile username (not an email address); this is a non-secret variable and no NuGet API key secret is needed. After an authorized tag run publishes, verify `Gist.Api` `1.0.0` from NuGet in a fresh .NET 10 consumer project.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

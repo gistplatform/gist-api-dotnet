@@ -1,0 +1,423 @@
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.Loader;
+
+namespace Gist.Api.Parity.Tests;
+
+public sealed class ParityTests
+{
+    private static string RepoRoot()
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Gist.Api.sln")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("Could not find the SDK repository root.");
+    }
+
+    private const string SampleContract = """
+        ## Operation inventory
+        | Operation | Verb | Path | IDs | Query | Body | Marker | List | Auth | Notes |
+        | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+        | client.token_info | GET | /token/info | none | none | none | workspace_id | none | all | none |
+        ## Named behavioural cases
+        | Case ID | Ruby example | Behaviour | Input | Expected outcome |
+        | --- | --- | --- | --- | --- |
+        | CORE-001 | client | constructor | token | success |
+        | RES-310 | teams | lookup | id | team |
+        """;
+
+    private static string InventoryPath()
+        => Path.Combine(RepoRoot(), "tools", "Parity", "contract-inventory.json");
+
+    private static string InventoryJson()
+        => File.ReadAllText(InventoryPath());
+
+    private static ContractInventory LoadInventory()
+        => InventoryParser.Parse(InventoryJson());
+
+    private static string TestAssemblyPath()
+    {
+        string baseDirectory = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        string configuration = Path.GetFileName(Path.GetDirectoryName(baseDirectory) ?? string.Empty);
+        string root = RepoRoot();
+        string preferred = Path.Combine(root, "tests", "Gist.Api.Tests", "bin", configuration, "net10.0", "Gist.Api.Tests.dll");
+        if (File.Exists(preferred))
+        {
+            return preferred;
+        }
+
+        throw new InvalidOperationException($"Gist.Api.Tests.dll not found under {root}.");
+    }
+
+    private static Assembly LoadTestAssembly()
+    {
+        string path = TestAssemblyPath();
+        string directory = Path.GetDirectoryName(path)!;
+        AssemblyLoadContext.Default.Resolving += (_, name) =>
+        {
+            string candidate = Path.Combine(directory, $"{name.Name}.dll");
+            return File.Exists(candidate) ? AssemblyLoadContext.Default.LoadFromAssemblyPath(candidate) : null;
+        };
+        return AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+    }
+
+    private static TestDescriptor Runnable(string methodId, string[] operations, string[] cases)
+        => new()
+        {
+            MethodId = methodId,
+            DisplayName = methodId,
+            Status = TestStatus.Runnable,
+            Kind = "Fact",
+            Operations = operations,
+            Cases = cases,
+        };
+
+    [Fact]
+    public void RejectsMissingParentIdEvenWhenTheMethodIsAsync()
+    {
+        ApiInspection api = ApiInspector.Inspect(typeof(GistClient).Assembly);
+        var variants = api.Operations["ecommerce.variants.update"];
+        variants.Clear();
+        variants.Add(Assert.Single(api.Operations["ecommerce.products.update"]));
+
+        List<string> errors = ApiInspector.Validate(LoadInventory(), api);
+
+        Assert.Contains(errors, error => error.Contains("invalid public signature for operation ecommerce.variants.update", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ParsesContractTables()
+    {
+        ContractInventory contract = ContractParser.Parse(SampleContract);
+
+        Assert.Equal(new OperationSpec("client.token_info", "GET", "/token/info"), Assert.Single(contract.Operations));
+        Assert.Equal(new[] { "CORE-001", "RES-310" }, contract.Cases);
+    }
+
+    [Fact]
+    public void EmbeddedInventoryIncludesEveryOperationAndCase()
+    {
+        ContractInventory inventory = LoadInventory();
+
+        Assert.Equal(130, inventory.Operations.Count);
+        Assert.Equal(442, inventory.Cases.Count);
+        Assert.Equal("client.token_info", inventory.Operations[0].Name);
+        Assert.Equal("ecommerce.carts.delete", inventory.Operations[^1].Name);
+        Assert.Equal(132, inventory.Cases.Count(id => id.StartsWith("CORE-", StringComparison.Ordinal)));
+        Assert.Equal(310, inventory.Cases.Count(id => id.StartsWith("RES-", StringComparison.Ordinal)));
+        Assert.Equal(1, inventory.Version);
+
+    }
+
+    [Fact]
+    public void DetectsContractDrift()
+    {
+        ContractInventory inventory = ContractParser.Parse(SampleContract);
+        string text = SampleContract;
+        text = text.Replace(
+            "| client.token_info | GET | /token/info |",
+            "| client.token_info | POST | /token/info |",
+            StringComparison.Ordinal);
+        string caseLine = text.Split('\n').First(line => line.StartsWith("| CORE-001 |", StringComparison.Ordinal));
+        text = text.Replace(caseLine + "\n", string.Empty, StringComparison.Ordinal);
+
+        ContractInventory drifted = ContractParser.Parse(text);
+        string[] errors = [.. DriftChecker.Compare(inventory, drifted)];
+
+        Assert.Contains(errors, error => error.Contains("operation changed: client.token_info", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.Contains("case missing from contract: CORE-001", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void InspectsActualPublicMethodsIncludingNestedEcommerce()
+    {
+        ContractInventory inventory = LoadInventory();
+        ApiInspection inspection = ApiInspector.Inspect(typeof(GistClient).Assembly);
+
+        Assert.Empty(ApiInspector.Validate(inventory, inspection));
+        Assert.Equal(130, inspection.Operations.Count);
+        Assert.True(inspection.Operations.TryGetValue("ecommerce.stores.list", out List<ApiMethod>? ecommerce));
+        ApiMethod method = Assert.Single(ecommerce);
+        Assert.Equal("ListAsync", method.Method.Name);
+        Assert.Contains("GistClient.Ecommerce.Stores.ListAsync", method.Signature, StringComparison.Ordinal);
+        Assert.True(inspection.Operations.TryGetValue("contacts.find_by", out List<ApiMethod>? findBy));
+        Assert.Contains("Contacts.FindByAsync", Assert.Single(findBy).Signature, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DetectsMissingPublicMethod()
+    {
+        ContractInventory inventory = LoadInventory();
+        ApiInspection inspection = ApiInspector.Inspect(typeof(GistClient).Assembly);
+        var operations = new Dictionary<string, List<ApiMethod>>(inspection.Operations, StringComparer.Ordinal)
+        {
+            ["contacts.not_implemented"] = [],
+        };
+        var missing = new ApiInspection { Operations = operations };
+        var expanded = new ContractInventory
+        {
+            Version = inventory.Version,
+            Operations = [.. inventory.Operations, new OperationSpec("contacts.not_implemented", "GET", "/contacts/nope")],
+            Cases = inventory.Cases,
+        };
+
+        List<string> errors = ApiInspector.Validate(expanded, missing);
+
+        Assert.Contains(errors, error => error.Contains("missing public method for operation contacts.not_implemented", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DiscoversActualTestsAndMapsAllCasesAndOperations()
+    {
+        ContractInventory inventory = LoadInventory();
+        Assembly assembly = LoadTestAssembly();
+        TestDiscoveryResult discovery = TestDiscovery.Discover(assembly);
+
+        Assert.Empty(discovery.Errors);
+        Assert.Contains(discovery.Tests, test => test.Kind == "Theory" && test.Status == TestStatus.Runnable);
+        Assert.DoesNotContain(discovery.Tests, test => test.Status == TestStatus.Skipped);
+
+        TestValidationResult validation = TestValidator.Validate(inventory, discovery);
+
+        Assert.Empty(validation.Errors);
+        Assert.Equal(130, validation.OperationTests.Count);
+        Assert.Equal(442, validation.CaseTests.Count);
+        Assert.All(validation.OperationTests.Values, tests => Assert.NotEmpty(tests));
+        Assert.All(validation.CaseTests.Values, tests => Assert.Single(tests));
+    }
+
+    [Fact]
+    public void AllowsManyTestsForOneOperation()
+    {
+        var inventory = new ContractInventory
+        {
+            Version = 1,
+            Operations = [new OperationSpec("contacts.list", "GET", "/contacts")],
+            Cases = ["CORE-001", "CORE-002"],
+        };
+        var discovery = new TestDiscoveryResult();
+        discovery.Tests.Add(Runnable("Tests.One", ["contacts.list"], ["CORE-001"]));
+        discovery.Tests.Add(Runnable("Tests.Two", ["contacts.list"], ["CORE-002"]));
+
+        TestValidationResult validation = TestValidator.Validate(inventory, discovery);
+
+        Assert.Empty(validation.Errors);
+        Assert.Equal(2, validation.OperationTests["contacts.list"].Count);
+    }
+
+    [Fact]
+    public void DetectsMissingOperationMapping()
+    {
+        var inventory = new ContractInventory
+        {
+            Version = 1,
+            Operations = [new OperationSpec("contacts.list", "GET", "/contacts")],
+            Cases = ["CORE-001"],
+        };
+        var discovery = new TestDiscoveryResult();
+        discovery.Tests.Add(Runnable("Tests.One", [], ["CORE-001"]));
+
+        TestValidationResult validation = TestValidator.Validate(inventory, discovery);
+
+        Assert.Contains(validation.Errors, error => error.Contains("untested operation: contacts.list", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DetectsMissingCaseMapping()
+    {
+        var inventory = new ContractInventory
+        {
+            Version = 1,
+            Operations = [new OperationSpec("contacts.list", "GET", "/contacts")],
+            Cases = ["CORE-001", "CORE-002"],
+        };
+        var discovery = new TestDiscoveryResult();
+        discovery.Tests.Add(Runnable("Tests.One", ["contacts.list"], ["CORE-001"]));
+
+        TestValidationResult validation = TestValidator.Validate(inventory, discovery);
+
+        Assert.Contains(validation.Errors, error => error.Contains("missing case mapping: CORE-002", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DetectsUnknownMappings()
+    {
+        var inventory = new ContractInventory
+        {
+            Version = 1,
+            Operations = [new OperationSpec("contacts.list", "GET", "/contacts")],
+            Cases = ["CORE-001"],
+        };
+        var discovery = new TestDiscoveryResult();
+        discovery.Tests.Add(Runnable("Tests.One", ["contacts.unknown"], ["CORE-999"]));
+
+        TestValidationResult validation = TestValidator.Validate(inventory, discovery);
+
+        Assert.Contains(validation.Errors, error => error.Contains("unknown Operation trait 'contacts.unknown'", StringComparison.Ordinal));
+        Assert.Contains(validation.Errors, error => error.Contains("unknown Case trait 'CORE-999'", StringComparison.Ordinal));
+        Assert.Contains(validation.Errors, error => error.Contains("untested operation: contacts.list", StringComparison.Ordinal));
+        Assert.Contains(validation.Errors, error => error.Contains("missing case mapping: CORE-001", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DetectsDuplicateCaseOnDistinctTestMethods()
+    {
+        var inventory = new ContractInventory
+        {
+            Version = 1,
+            Operations = [new OperationSpec("contacts.list", "GET", "/contacts")],
+            Cases = ["CORE-001"],
+        };
+        var discovery = new TestDiscoveryResult();
+        discovery.Tests.Add(Runnable("Tests.One", ["contacts.list"], ["CORE-001"]));
+        discovery.Tests.Add(Runnable("Tests.Two", ["contacts.list"], ["CORE-001"]));
+
+        TestValidationResult validation = TestValidator.Validate(inventory, discovery);
+
+        Assert.Contains(validation.Errors, error => error.Contains("duplicate case mapping: CORE-001", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DetectsDuplicateTraitOnSameMethod()
+    {
+        var inventory = new ContractInventory
+        {
+            Version = 1,
+            Operations = [new OperationSpec("contacts.list", "GET", "/contacts")],
+            Cases = ["CORE-001"],
+        };
+        var discovery = new TestDiscoveryResult();
+        discovery.Tests.Add(Runnable("Tests.One", ["contacts.list", "contacts.list"], ["CORE-001", "CORE-001"]));
+
+        TestValidationResult validation = TestValidator.Validate(inventory, discovery);
+
+        Assert.Contains(validation.Errors, error => error.Contains("duplicate Operation trait 'contacts.list'", StringComparison.Ordinal));
+        Assert.Contains(validation.Errors, error => error.Contains("duplicate Case trait 'CORE-001'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DetectsSkippedTestAndNonRunnableTrait()
+    {
+        var inventory = new ContractInventory
+        {
+            Version = 1,
+            Operations = [new OperationSpec("contacts.list", "GET", "/contacts")],
+            Cases = ["CORE-001"],
+        };
+        var discovery = new TestDiscoveryResult();
+        discovery.Tests.Add(new TestDescriptor
+        {
+            MethodId = "Tests.Skipped",
+            DisplayName = "Tests.Skipped",
+            Status = TestStatus.Skipped,
+            Kind = "Fact",
+            Detail = "skip reason",
+            Operations = ["contacts.list"],
+            Cases = ["CORE-001"],
+        });
+        discovery.Tests.Add(new TestDescriptor
+        {
+            MethodId = "Tests.NotATest",
+            DisplayName = "Tests.NotATest",
+            Status = TestStatus.NonRunnable,
+            Kind = "Trait",
+            Detail = "trait on a method without Fact or Theory",
+            Operations = ["contacts.list"],
+            Cases = ["CORE-001"],
+        });
+
+        TestValidationResult validation = TestValidator.Validate(inventory, discovery);
+
+        Assert.Contains(validation.Errors, error => error.Contains("skipped test", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(validation.Errors, error => error.Contains("non-runnable trait", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void DiscoversSkippedFactAndNonRunnableTraitFromAssembly()
+    {
+        AssemblyBuilder assemblyBuilder = AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("ParityDiscoveryFixture"),
+            AssemblyBuilderAccess.Run);
+        ModuleBuilder module = assemblyBuilder.DefineDynamicModule("ParityDiscoveryFixture");
+        TypeBuilder type = module.DefineType("ParityDiscoveryFixture.Tests", TypeAttributes.Public | TypeAttributes.Class);
+
+        MethodBuilder skipped = type.DefineMethod("SkippedCase", MethodAttributes.Public, typeof(void), Type.EmptyTypes);
+        CustomAttributeBuilder fact = new(
+            typeof(FactAttribute).GetConstructor(Type.EmptyTypes)!,
+            [],
+            [typeof(FactAttribute).GetProperty(nameof(FactAttribute.Skip))!],
+            ["skip reason"]);
+        skipped.SetCustomAttribute(fact);
+        CustomAttributeBuilder caseTrait = new(
+            typeof(TraitAttribute).GetConstructor([typeof(string), typeof(string)])!,
+            ["Case", "CORE-001"]);
+        skipped.SetCustomAttribute(caseTrait);
+
+        MethodBuilder notTest = type.DefineMethod("NotATest", MethodAttributes.Public, typeof(void), Type.EmptyTypes);
+        CustomAttributeBuilder operationTrait = new(
+            typeof(TraitAttribute).GetConstructor([typeof(string), typeof(string)])!,
+            ["Operation", "contacts.list"]);
+        notTest.SetCustomAttribute(operationTrait);
+        type.CreateType();
+
+        TestDiscoveryResult discovery = TestDiscovery.Discover(assemblyBuilder);
+
+        Assert.Contains(discovery.Tests, test => test.DisplayName.EndsWith("SkippedCase", StringComparison.Ordinal) && test.Status == TestStatus.Skipped && test.Cases.Contains("CORE-001"));
+        Assert.Contains(discovery.Tests, test => test.DisplayName.EndsWith("NotATest", StringComparison.Ordinal) && test.Status == TestStatus.NonRunnable && test.Operations.Contains("contacts.list"));
+    }
+
+    [Fact]
+    public void RejectsMalformedInventory()
+    {
+        string valid = InventoryJson();
+        var malformed = new[]
+        {
+            "{",
+            valid.Replace("\"version\": 1", "\"version\": 99", StringComparison.Ordinal),
+            valid.Replace("\"name\": \"client.token_info\"", "\"name\": \"Bad Operation\"", StringComparison.Ordinal),
+        };
+
+        foreach (string json in malformed)
+        {
+            FormatException error = Assert.Throws<FormatException>(() => InventoryParser.Parse(json));
+            Assert.False(string.IsNullOrWhiteSpace(error.Message));
+        }
+
+        using var document = System.Text.Json.JsonDocument.Parse(valid);
+        string operations = string.Join(
+            ",",
+            document.RootElement.GetProperty("operations").EnumerateArray().Skip(1).Select(operation => operation.GetRawText()));
+        string cases = document.RootElement.GetProperty("cases").GetRawText();
+        string missingOperation = $"{{\"version\":1,\"operations\":[{operations}],\"cases\":{cases}}}";
+        FormatException countError = Assert.Throws<FormatException>(() => InventoryParser.Parse(missingOperation));
+        Assert.Contains("130", countError.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EvaluatePrintsEveryOperationWithSignatureAndEvidence()
+    {
+        ContractInventory inventory = LoadInventory();
+        ApiInspection api = ApiInspector.Inspect(typeof(GistClient).Assembly);
+        TestDiscoveryResult discovery = TestDiscovery.Discover(LoadTestAssembly());
+
+        ParityResult result = ParityChecker.Evaluate(inventory, null, api, discovery);
+
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Errors));
+        string[] operationLines = [.. result.ReportLines.Where(line => line.StartsWith("OK ", StringComparison.Ordinal))];
+        Assert.Equal(130, operationLines.Length);
+        string tokenInfo = Assert.Single(operationLines, line => line.Contains(" client.token_info |", StringComparison.Ordinal));
+        Assert.Contains("TokenInfoAsync", tokenInfo, StringComparison.Ordinal);
+        Assert.Contains("tests:", tokenInfo, StringComparison.Ordinal);
+        Assert.Contains("CORE-017", tokenInfo, StringComparison.Ordinal);
+        string ecommerce = Assert.Single(operationLines, line => line.Contains(" ecommerce.stores.list |", StringComparison.Ordinal));
+        Assert.Contains("Ecommerce.Stores.ListAsync", ecommerce, StringComparison.Ordinal);
+    }
+}
