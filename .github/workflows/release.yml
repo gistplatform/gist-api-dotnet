@@ -125,18 +125,12 @@ jobs:
           notes = "\n".join(body).strip()
           if not notes:
               fail(f"CHANGELOG.md section for {version} is empty.")
-          Path("release-notes.md").write_text(notes + "\n", encoding="utf-8")
           output = os.environ.get("GITHUB_OUTPUT")
           if output:
               with open(output, "a", encoding="utf-8") as handle:
                   handle.write(f"version={version}\n")
           print(f"Release guard passed for Gist.Api {version} ({tag}, {release_date}).")
           PY
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-notes
-          path: release-notes.md
-          if-no-files-found: error
 
   verify:
     needs: guard
@@ -397,19 +391,3 @@ jobs:
           fi
           test -f "$expected"
           dotnet nuget push "$expected" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json
-
-  github-release:
-    needs: [guard, publish]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-notes
-          path: release-notes
-      - name: Create the GitHub release
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes/release-notes.md

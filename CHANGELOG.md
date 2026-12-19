@@ -13,4 +13,4 @@
 - Multipart uploads from file paths or readable streams that leave caller streams open, sanitise part headers, and reuse identical bytes across safe retries.
 - Owned and injected `HttpClient` constructors, deterministic disposal of owned transport resources, and documented requirements for application-owned handlers and clients.
 - Offline xUnit tests, standalone and contract parity checks, CI, fresh local-package consumer verification, and a guarded manual demo smoke entry point.
-- GitHub Actions CI and a `v*` tag release workflow with tag, package version and dated changelog guards, archive inspection, NuGet trusted publishing through GitHub OIDC, and GitHub release notes from the matching changelog section.
+- GitHub Actions CI and a `v*` tag release workflow with tag, package version and dated changelog guards, archive inspection, NuGet trusted publishing through GitHub OIDC.
