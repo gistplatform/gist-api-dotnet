@@ -328,7 +328,7 @@ internal sealed class ErrorDetails
                     {
                         if (entry.ValueKind == JsonValueKind.String)
                         {
-                            string candidate = RequestSupport.ReadResponseString(entry) ?? string.Empty;
+                            string candidate = RequestSupport.ReadResponseString(entry);
                             if (IsNonBlank(candidate))
                             {
                                 message = candidate;
@@ -340,7 +340,7 @@ internal sealed class ErrorDetails
             }
             else if (rawErrors.ValueKind == JsonValueKind.String)
             {
-                string candidate = RequestSupport.ReadResponseString(rawErrors) ?? string.Empty;
+                string candidate = RequestSupport.ReadResponseString(rawErrors);
                 if (IsNonBlank(candidate))
                 {
                     message = candidate;
@@ -369,7 +369,7 @@ internal sealed class ErrorDetails
             return false;
         }
 
-        string text = RequestSupport.ReadResponseString(property) ?? string.Empty;
+        string text = RequestSupport.ReadResponseString(property);
         if (!IsNonBlank(text))
         {
             return false;

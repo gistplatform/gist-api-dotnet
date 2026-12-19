@@ -80,7 +80,9 @@ public sealed class Page : IReadOnlyList<JsonElement>
     public IReadOnlyDictionary<string, JsonElement> Pages => _pages;
 
     /// <summary>Gets whether <see cref="Pages"/> contains a non-empty string <c>next</c> link.</summary>
-    public bool HasNextPage => GetNextLink() is not null;
+    public bool HasNextPage => _pages.TryGetValue("next", out JsonElement next)
+        && next.ValueKind == JsonValueKind.String
+        && !next.ValueEquals(string.Empty);
 
     /// <summary>Gets the record at the specified index.</summary>
     public JsonElement this[int index] => _records[index];
@@ -149,7 +151,14 @@ public sealed class Page : IReadOnlyList<JsonElement>
             return null;
         }
 
-        string? link = RequestSupport.ReadResponseString(next);
-        return string.IsNullOrEmpty(link) ? null : link;
+        try
+        {
+            string? link = next.GetString();
+            return string.IsNullOrEmpty(link) ? null : link;
+        }
+        catch (InvalidOperationException)
+        {
+            throw new GistException("Invalid pagination link");
+        }
     }
 }

@@ -64,7 +64,7 @@ using var client = new GistClient(
     });
 ```
 
-Invalid options (blank or malformed token, non-HTTP base URL or one with credentials, query or fragment, non-positive timeouts, negative `MaxRetries`, missing `HttpClient` or options) throw `ArgumentException` before any request is sent.
+Invalid options (blank or malformed token, non-HTTP base URL or one with credentials, query or fragment, timeouts outside the ranges above, negative `MaxRetries`, missing `HttpClient` or options) throw `ArgumentException` before any request is sent.
 
 Each request sends `Authorization: Bearer <token>`, `Accept: application/json` and `User-Agent: gist-api-dotnet/<package version> dotnet/<runtime version>`. The SDK version is derived from assembly metadata without build suffix, so 1.0.0 sends `gist-api-dotnet/1.0.0 dotnet/<runtime version>`. `Content-Type: application/json` and a JSON body are sent only for JSON requests with a non-null body; bodyless GET and DELETE requests omit `Content-Type`, and `Conversations.UntagAsync` sends a JSON DELETE body. Tokens are never sent in query parameters.
 

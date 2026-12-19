@@ -443,7 +443,7 @@ internal sealed class GistTransport
 
         return errors.ValueKind switch
         {
-            JsonValueKind.String => !string.IsNullOrWhiteSpace(RequestSupport.ReadResponseString(errors) ?? "\uFFFD"),
+            JsonValueKind.String => !string.IsNullOrWhiteSpace(RequestSupport.ReadResponseString(errors)),
             JsonValueKind.Array => errors.GetArrayLength() > 0,
             JsonValueKind.Object => errors.EnumerateObject().Any(),
             _ => false,

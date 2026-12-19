@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Gist.Api;
 
@@ -141,16 +142,19 @@ internal static class RequestSupport
         return value;
     }
 
-    internal static string? ReadResponseString(JsonElement value)
+    internal static string ReadResponseString(JsonElement value)
     {
         try
         {
-            return value.GetString();
+            return value.GetString()!;
         }
         catch (InvalidOperationException) when (value.ValueKind == JsonValueKind.String)
         {
-            // A lone escaped surrogate parses as JSON but cannot be decoded as UTF-16.
-            return null;
+            // Keep escaped backslashes and valid pairs intact. Only repair lone surrogates.
+            const string escapes = @"\\\\|\\u[dD][89aAbB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u[dD][89a-fA-F][0-9a-fA-F]{2}";
+            string repaired = Regex.Replace(value.GetRawText(), escapes,
+                match => match.Length == 6 ? "\uFFFD" : match.Value);
+            return JsonSerializer.Deserialize<string>(repaired)!;
         }
     }
 
