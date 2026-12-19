@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Gist.Api\Gist.Api.csproj" />
+    <ProjectReference Include="..\..\tools\Smoke\Gist.Api.Smoke.csproj" />
   </ItemGroup>
 
   <ItemGroup>
