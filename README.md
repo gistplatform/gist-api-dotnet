@@ -883,7 +883,7 @@ while (true)
 
 ## Errors
 
-All SDK errors inherit from `GistException`. Local misuse arguments throw `ArgumentException` and are not SDK errors.
+All SDK errors inherit from `GistException`. Invalid arguments raise `ArgumentException` before any HTTP request. Put both the call and the await inside the try block since validation can throw immediately or return a faulted task. Pass an empty dictionary when a method requires attributes and you have none.
 
 | Class | HTTP status | Notes |
 | --- | --- | --- |
@@ -962,10 +962,10 @@ dotnet pack src/Gist.Api -c Release -o artifacts
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 
 ```sh
-GIST_API_KEY=your-demo-workspace-key dotnet run --project tools/Smoke
+dotnet run --project tools/Smoke
 ```
 
-The smoke entry point refuses to run when CI environment variables are present, fails when `GIST_API_KEY` is missing, calls `TokenInfoAsync` first and aborts before any write unless `workspace_id` equals `4uowcpnl`. Use only the authorized demo workspace credential loaded into `GIST_API_KEY`; never use another workspace's key. It requires zero failures and skips only `collections.update` (external-api issue #97) and data-dependent prerequisites matching the Ruby smoke expectations.
+The smoke entry point refuses to run when CI environment variables are present, fails when `GIST_API_KEY` is missing, calls `TokenInfoAsync` first and aborts before any write unless `workspace_id` equals `4uowcpnl`. Load the demo credential into `GIST_API_KEY` through a secret manager before running the command. Keep the key out of shell history. The ecommerce customer alone uses a unique synthetic Mailinator address because the API validates its email domain. Mailinator inboxes are public. Use only synthetic data and never use another workspace's key. It requires zero failures and skips only `collections.update` (external-api issue #97) and data-dependent prerequisites matching the Ruby smoke expectations.
 
 ## Releasing
 

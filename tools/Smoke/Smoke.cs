@@ -928,7 +928,8 @@ internal sealed class Smoke
     private async Task<string> CheckEcommerceCustomerAsync(object storeId)
     {
         string customerId = Name("customer");
-        string email = $"{Name("customer")}@example.com";
+        // Ecommerce validates mail delivery domains. Keep ordinary contacts on example.com.
+        string email = $"{Name("customer")}@mailinator.com";
         await StepJsonAsync("ecommerce.customers.create", () =>
             _client.Ecommerce.Customers.CreateAsync(
                 storeId,

@@ -233,6 +233,7 @@ public sealed class ContactsResourceTests
     }
 
     [Fact]
+    // C# callers supply one dictionary, with any key overrides resolved before the call.
     [Trait("Case", "RES-080")]
     [Trait("Operation", "contacts.create")]
     public async Task ContactsCreatePreservesFinalAttributeValue()

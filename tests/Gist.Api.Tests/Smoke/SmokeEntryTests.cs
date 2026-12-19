@@ -414,6 +414,11 @@ public sealed class SmokeEntryTests
         int code = await RunFullSmokeAsync(handler, output, error, api: api);
 
         Assert.True(code == 0, output + error.ToString());
+        RecordedSmokeRequest customer = Assert.Single(handler.Requests, request =>
+            request.Method == "POST" && request.Uri.AbsolutePath.EndsWith("/customers", StringComparison.Ordinal));
+        using var customerBody = JsonDocument.Parse(customer.Body);
+        Assert.Equal("gist-dotnet-run42-customer@mailinator.com", customerBody.RootElement.GetProperty("email_address").GetString());
+
         string email = "gist-dotnet-run42-contact@example.com";
         List<RecordedSmokeRequest> contactCreates = handler.Requests
             .Where(request => request.Method == "POST" && request.Uri.AbsolutePath == "/contacts")
@@ -490,7 +495,7 @@ public sealed class SmokeEntryTests
     }
 
     [Fact]
-    public void ExpectedPassStepInventoryMatchesBothRubyScripts()
+    public void ExpectedPassStepInventoryHas119DistinctNames()
     {
         Assert.Equal(119, ExpectedPassSteps.Length);
         Assert.Equal(ExpectedPassSteps.Length, ExpectedPassSteps.Distinct(StringComparer.Ordinal).Count());
