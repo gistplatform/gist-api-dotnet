@@ -647,8 +647,6 @@ JsonElement? deletedCollection = await client.Collections.DeleteAsync("getting-s
 
 Until the API is fixed:
 
-- `Articles.ListAsync` without `status` returns only drafts; pass `["status"] = "published"` for published articles.
-- `Articles.ListAsync` with `["collection_id"]` raises `ServerException` (HTTP 500).
 - The page links of `Articles.SearchAsync` drop `search_text` and other unlisted filters, so `NextPageAsync` and `AutoPagingAsync` return unfiltered results. Work around it by passing `["page"]` explicitly on each `Articles.SearchAsync` call with the original `["search_text"]`.
 - `Collections.UpdateAsync` currently returns HTTP 500 from the API (tracked in external-api issue #97); skip it in live runs until the API is fixed.
 
