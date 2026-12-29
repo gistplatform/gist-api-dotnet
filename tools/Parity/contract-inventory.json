@@ -695,6 +695,31 @@
       "name": "help_center.update_contents",
       "verb": "PATCH",
       "path": "/help_center/contents"
+    },
+    {
+      "name": "ticket_types.list",
+      "verb": "GET",
+      "path": "/ticket_types"
+    },
+    {
+      "name": "ticket_types.find",
+      "verb": "GET",
+      "path": "/ticket_types/:id"
+    },
+    {
+      "name": "ticket_states.list",
+      "verb": "GET",
+      "path": "/ticket_states"
+    },
+    {
+      "name": "tickets.list",
+      "verb": "GET",
+      "path": "/tickets"
+    },
+    {
+      "name": "tickets.find",
+      "verb": "GET",
+      "path": "/tickets/:id"
     }
   ],
   "cases": [
@@ -1157,6 +1182,16 @@
     "RES-325",
     "RES-326",
     "RES-327",
-    "RES-328"
+    "RES-328",
+    "RES-329",
+    "RES-330",
+    "RES-331",
+    "RES-332",
+    "RES-333",
+    "RES-334",
+    "RES-335",
+    "RES-336",
+    "RES-337",
+    "RES-338"
   ]
 }

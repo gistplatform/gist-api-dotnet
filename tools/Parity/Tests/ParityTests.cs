@@ -119,10 +119,10 @@ public sealed class ParityTests
     {
         ContractInventory inventory = LoadInventory();
 
-        Assert.Equal(139, inventory.Operations.Count);
-        Assert.Equal(460, inventory.Cases.Count);
+        Assert.Equal(144, inventory.Operations.Count);
+        Assert.Equal(470, inventory.Cases.Count);
         Assert.Equal("client.token_info", inventory.Operations[0].Name);
-        Assert.Equal("ecommerce.carts.delete", inventory.Operations[^10].Name);
+        Assert.Equal("ecommerce.carts.delete", inventory.Operations[^15].Name);
         Assert.Equal(
             new[]
             {
@@ -135,11 +135,16 @@ public sealed class ParityTests
                 "collections.update_contents",
                 "help_center.contents",
                 "help_center.update_contents",
+                "ticket_types.list",
+                "ticket_types.find",
+                "ticket_states.list",
+                "tickets.list",
+                "tickets.find",
             },
-            inventory.Operations.TakeLast(9).Select(operation => operation.Name).ToArray());
-        Assert.Equal("help_center.update_contents", inventory.Operations[^1].Name);
+            inventory.Operations.TakeLast(14).Select(operation => operation.Name).ToArray());
+        Assert.Equal("tickets.find", inventory.Operations[^1].Name);
         Assert.Equal(132, inventory.Cases.Count(id => id.StartsWith("CORE-", StringComparison.Ordinal)));
-        Assert.Equal(328, inventory.Cases.Count(id => id.StartsWith("RES-", StringComparison.Ordinal)));
+        Assert.Equal(338, inventory.Cases.Count(id => id.StartsWith("RES-", StringComparison.Ordinal)));
         string[] expectedCases =
         [
             .. ContractInventory.ExpectedCaseRanges.SelectMany(range =>
@@ -202,7 +207,7 @@ public sealed class ParityTests
         ApiInspection inspection = ApiInspector.Inspect(typeof(GistClient).Assembly);
 
         Assert.Empty(ApiInspector.Validate(inventory, inspection));
-        Assert.Equal(139, inspection.Operations.Count);
+        Assert.Equal(144, inspection.Operations.Count);
         Assert.True(inspection.Operations.TryGetValue("ecommerce.stores.list", out List<ApiMethod>? ecommerce));
         ApiMethod method = Assert.Single(ecommerce);
         Assert.Equal("ListAsync", method.Method.Name);
@@ -232,6 +237,21 @@ public sealed class ParityTests
         {
             Assert.True(inspection.Operations.TryGetValue(operation, out List<ApiMethod>? contents));
             Assert.Contains("GistClient.HelpCenter.", Assert.Single(contents).Signature, StringComparison.Ordinal);
+        }
+
+        foreach (string operation in new[] { "ticket_types.list", "ticket_types.find" })
+        {
+            Assert.True(inspection.Operations.TryGetValue(operation, out List<ApiMethod>? ticketTypes));
+            Assert.Contains("GistClient.TicketTypes.", Assert.Single(ticketTypes).Signature, StringComparison.Ordinal);
+        }
+
+        Assert.True(inspection.Operations.TryGetValue("ticket_states.list", out List<ApiMethod>? ticketStates));
+        Assert.Contains("GistClient.TicketStates.", Assert.Single(ticketStates).Signature, StringComparison.Ordinal);
+
+        foreach (string operation in new[] { "tickets.list", "tickets.find" })
+        {
+            Assert.True(inspection.Operations.TryGetValue(operation, out List<ApiMethod>? tickets));
+            Assert.Contains("GistClient.Tickets.", Assert.Single(tickets).Signature, StringComparison.Ordinal);
         }
     }
 
@@ -310,6 +330,43 @@ public sealed class ParityTests
     }
 
     [Fact]
+    public void DetectsMissingTicketReadBindingAndAsyncCounterpart()
+    {
+        ContractInventory inventory = LoadInventory();
+        ApiInspection inspection = ApiInspector.Inspect(typeof(GistClient).Assembly);
+        var withoutFind = new Dictionary<string, List<ApiMethod>>(inspection.Operations, StringComparer.Ordinal);
+        withoutFind.Remove("tickets.find");
+
+        List<string> missingErrors = ApiInspector.Validate(
+            inventory,
+            new ApiInspection { Operations = withoutFind });
+        Assert.Contains(
+            missingErrors,
+            error => error.Contains("missing public method for operation tickets.find", StringComparison.Ordinal)
+                && error.Contains("GistClient.Tickets.FindAsync", StringComparison.Ordinal));
+
+        var withoutAsync = new Dictionary<string, List<ApiMethod>>(inspection.Operations, StringComparer.Ordinal)
+        {
+            ["ticket_states.list"] =
+            [
+                new ApiMethod
+                {
+                    OperationName = "ticket_states.list",
+                    Method = typeof(NonAsyncTicketStatesBinding).GetMethod(nameof(NonAsyncTicketStatesBinding.List))!,
+                    OwnerPath = "GistClient.TicketStates",
+                },
+            ],
+        };
+        List<string> asyncErrors = ApiInspector.Validate(
+            inventory,
+            new ApiInspection { Operations = withoutAsync });
+        Assert.Contains(
+            asyncErrors,
+            error => error.Contains("invalid public signature for operation ticket_states.list", StringComparison.Ordinal)
+                && error.Contains("method name must end with Async", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void DetectsMissingPublicMethod()
     {
         ContractInventory inventory = LoadInventory();
@@ -345,8 +402,8 @@ public sealed class ParityTests
         TestValidationResult validation = TestValidator.Validate(inventory, discovery);
 
         Assert.Empty(validation.Errors);
-        Assert.Equal(139, validation.OperationTests.Count);
-        Assert.Equal(460, validation.CaseTests.Count);
+        Assert.Equal(144, validation.OperationTests.Count);
+        Assert.Equal(470, validation.CaseTests.Count);
         Assert.All(validation.OperationTests.Values, tests => Assert.NotEmpty(tests));
         Assert.All(validation.CaseTests.Values, tests => Assert.Single(tests));
     }
@@ -563,8 +620,8 @@ public sealed class ParityTests
             "{",
             valid.Replace("\"version\": 1", "\"version\": 99", StringComparison.Ordinal),
             valid.Replace("\"name\": \"client.token_info\"", "\"name\": \"Bad Operation\"", StringComparison.Ordinal),
-            valid.Replace("\"RES-328\"", "\"RES-329\"", StringComparison.Ordinal),
-            valid.Replace(",\n    \"RES-328\"", string.Empty, StringComparison.Ordinal),
+            valid.Replace("\"RES-338\"", "\"RES-339\"", StringComparison.Ordinal),
+            valid.Replace(",\n    \"RES-338\"", string.Empty, StringComparison.Ordinal),
         };
 
         foreach (string json in malformed)
@@ -574,11 +631,11 @@ public sealed class ParityTests
         }
 
         FormatException rangeError = Assert.Throws<FormatException>(
-            () => InventoryParser.Parse(valid.Replace("\"RES-328\"", "\"RES-329\"", StringComparison.Ordinal)));
+            () => InventoryParser.Parse(valid.Replace("\"RES-338\"", "\"RES-339\"", StringComparison.Ordinal)));
         Assert.Contains("out of range", rangeError.Message, StringComparison.Ordinal);
         FormatException missingCaseError = Assert.Throws<FormatException>(
-            () => InventoryParser.Parse(valid.Replace(",\n    \"RES-328\"", string.Empty, StringComparison.Ordinal)));
-        Assert.Contains("expected 460 cases, found 459", missingCaseError.Message, StringComparison.Ordinal);
+            () => InventoryParser.Parse(valid.Replace(",\n    \"RES-338\"", string.Empty, StringComparison.Ordinal)));
+        Assert.Contains("expected 470 cases, found 469", missingCaseError.Message, StringComparison.Ordinal);
 
         using var document = System.Text.Json.JsonDocument.Parse(valid);
         string operations = string.Join(
@@ -587,7 +644,7 @@ public sealed class ParityTests
         string cases = document.RootElement.GetProperty("cases").GetRawText();
         string missingOperation = $"{{\"version\":1,\"operations\":[{operations}],\"cases\":{cases}}}";
         FormatException countError = Assert.Throws<FormatException>(() => InventoryParser.Parse(missingOperation));
-        Assert.Contains("139", countError.Message, StringComparison.Ordinal);
+        Assert.Contains("144", countError.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -601,7 +658,7 @@ public sealed class ParityTests
 
         Assert.True(result.Success, string.Join(Environment.NewLine, result.Errors));
         string[] operationLines = [.. result.ReportLines.Where(line => line.StartsWith("OK ", StringComparison.Ordinal))];
-        Assert.Equal(139, operationLines.Length);
+        Assert.Equal(144, operationLines.Length);
         string tokenInfo = Assert.Single(operationLines, line => line.Contains(" client.token_info |", StringComparison.Ordinal));
         Assert.Contains("TokenInfoAsync", tokenInfo, StringComparison.Ordinal);
         Assert.Contains("tests:", tokenInfo, StringComparison.Ordinal);
@@ -620,6 +677,26 @@ public sealed class ParityTests
         Assert.Contains("HelpCenter.ContentsAsync", helpCenter, StringComparison.Ordinal);
         Assert.Contains("RES-325", helpCenter, StringComparison.Ordinal);
         Assert.Contains("RES-326", helpCenter, StringComparison.Ordinal);
+        string ticketTypesList = Assert.Single(operationLines, line => line.Contains(" ticket_types.list |", StringComparison.Ordinal));
+        Assert.Contains("TicketTypes.ListAsync", ticketTypesList, StringComparison.Ordinal);
+        Assert.Contains("RES-329", ticketTypesList, StringComparison.Ordinal);
+        Assert.Contains("RES-330", ticketTypesList, StringComparison.Ordinal);
+        string ticketTypesFind = Assert.Single(operationLines, line => line.Contains(" ticket_types.find |", StringComparison.Ordinal));
+        Assert.Contains("TicketTypes.FindAsync", ticketTypesFind, StringComparison.Ordinal);
+        Assert.Contains("RES-331", ticketTypesFind, StringComparison.Ordinal);
+        Assert.Contains("RES-332", ticketTypesFind, StringComparison.Ordinal);
+        string ticketStatesList = Assert.Single(operationLines, line => line.Contains(" ticket_states.list |", StringComparison.Ordinal));
+        Assert.Contains("TicketStates.ListAsync", ticketStatesList, StringComparison.Ordinal);
+        Assert.Contains("RES-333", ticketStatesList, StringComparison.Ordinal);
+        Assert.Contains("RES-334", ticketStatesList, StringComparison.Ordinal);
+        string ticketsList = Assert.Single(operationLines, line => line.Contains(" tickets.list |", StringComparison.Ordinal));
+        Assert.Contains("Tickets.ListAsync", ticketsList, StringComparison.Ordinal);
+        Assert.Contains("RES-335", ticketsList, StringComparison.Ordinal);
+        Assert.Contains("RES-336", ticketsList, StringComparison.Ordinal);
+        string ticketsFind = Assert.Single(operationLines, line => line.Contains(" tickets.find |", StringComparison.Ordinal));
+        Assert.Contains("Tickets.FindAsync", ticketsFind, StringComparison.Ordinal);
+        Assert.Contains("RES-337", ticketsFind, StringComparison.Ordinal);
+        Assert.Contains("RES-338", ticketsFind, StringComparison.Ordinal);
     }
 
     private sealed class NonAsyncRedirectBinding
@@ -634,5 +711,11 @@ public sealed class ParityTests
             IReadOnlyDictionary<string, object?>? query = null,
             CancellationToken cancellationToken = default)
             => Task.FromResult<JsonElement?>(null);
+    }
+
+    private sealed class NonAsyncTicketStatesBinding
+    {
+        public Task List(CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
     }
 }

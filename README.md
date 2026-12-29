@@ -1,6 +1,6 @@
 # Gist.Api
 
-The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, news, file uploads and ecommerce.
+The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, news, file uploads and ecommerce.
 
 `Gist.Api` targets `net10.0`, uses `HttpClient`, `System.Text.Json` and async streams, and has no runtime package dependencies.
 
@@ -116,6 +116,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `Events.ListAsync` | Yes |
 | `Tags` | Yes |
 | `Teams`, `Teammates` | Yes |
+| `TicketTypes`, `TicketStates`, `Tickets` | Yes (`read_tickets` scope) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
@@ -732,6 +733,42 @@ JsonElement? deletedRedirect = await client.ArticleRedirects.DeleteAsync(8);
 
 `ArticleRedirects` operations require a workspace API key (OAuth tokens get 401). Read-only keys can list and find; writes raise `PermissionException` (403). `ListAsync` forwards `locale`, literal `q`, `page` and `per_page` and follows server page links unchanged. `CreateAsync` forwards `from_url`, `locale`, `target_type`, `target_id` and optional `anchor`; `UpdateAsync` replaces the destination and an omitted `anchor` clears it, while source edits return 422 `UnprocessableEntityException`. `FindAsync`, `UpdateAsync` and `DeleteAsync` reject invalid IDs before I/O. DELETE is bodyless and returns the whole body after requiring the `deleted` marker, so an HTTP 200 errors body raises `UnprocessableEntityException`. Lost write responses are never retried automatically.
 
+## Tickets
+
+```csharp
+// Ticket types are a single page; archived=true selects archived types only
+Page ticketTypes = await client.TicketTypes.ListAsync();
+Page archivedTicketTypes = await client.TicketTypes.ListAsync(
+    new Dictionary<string, object?> { ["archived"] = true });
+JsonElement? ticketType = await client.TicketTypes.FindAsync(7);
+JsonElement? archivedTicketType = await client.TicketTypes.FindAsync(
+    7,
+    new Dictionary<string, object?> { ["archived"] = true });
+
+// Ticket states include archived states and have no next page
+Page ticketStates = await client.TicketStates.ListAsync();
+
+// Tickets are paginated; filter by kind and page or cursor
+Page tickets = await client.Tickets.ListAsync(new Dictionary<string, object?>
+{
+    ["kind"] = "internal",
+    ["page"] = 1,
+    ["per_page"] = 50,
+    ["order_by"] = "updated_at",
+    ["order"] = "desc",
+});
+Page cursorTickets = await client.Tickets.ListAsync(new Dictionary<string, object?>
+{
+    ["kind"] = "internal",
+    ["order_by"] = "updated_at",
+    ["order"] = "asc",
+    ["starting_after"] = "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMDAwMDAwMDAwLDdd.1735000001000000",
+});
+JsonElement? ticket = await client.Tickets.FindAsync(7);
+```
+
+These read operations require the `read_tickets` OAuth scope or an API key (full or read-only). `TicketTypes.ListAsync` and `TicketStates.ListAsync` return single-page `Page` results with empty `Pages` and no next link; `TicketTypes.ListAsync` and `TicketTypes.FindAsync` accept `archived` in the query map (`true` selects archived types only, omitted selects active types, and an archived type raises `NotFoundException` on find). `TicketStates.ListAsync` includes archived states. `TicketTypes.FindAsync` and `Tickets.FindAsync` validate IDs locally before I/O and unwrap the `ticket_type`/`ticket` envelope. `Tickets.ListAsync` forwards `kind`, `page`, `per_page`, `sort`/`order_by`, `order` and `starting_after` without local business validation, treats `{"tickets":{}}` as an empty `Page`, and follows server `pages.next` links unchanged. Ascending `updated_at` cursors carry an opaque `.bound` microseconds suffix that `NextPageAsync` and `AutoPagingAsync` preserve verbatim through filters to the empty final page. An unavailable ticket workspace or a foreign, missing or malformed ticket/ticket type returns `NotFoundException` (404); invalid `kind` or pagination returns `BadRequestException` (400), missing credentials return `AuthenticationException` (401), and insufficient scope returns `PermissionException` (403).
+
 ## Assets
 
 ```csharp
@@ -890,7 +927,7 @@ Workspace safety: credentials are scoped to one workspace, and the client takes 
 
 ## Pagination
 
-List methods return a `Page`, which wraps the records from **one page**. A page holds a read-only snapshot of the records array and the pagination metadata from the response (`pages`, falling back to `page`, otherwise `{}`). Unpaginated endpoints (subscription types, teams, teammates, company properties, contact companies, pipelines, stages, news centers and ecommerce stores) still return a `Page` with empty `Pages` and `HasNextPage` false.
+List methods return a `Page`, which wraps the records from **one page**. A page holds a read-only snapshot of the records array and the pagination metadata from the response (`pages`, falling back to `page`, otherwise `{}`). Unpaginated endpoints (subscription types, teams, teammates, ticket types, ticket states, company properties, contact companies, pipelines, stages, news centers and ecommerce stores) still return a `Page` with empty `Pages` and `HasNextPage` false.
 
 A page supports ordinary iteration without network I/O, `Records`, `Count`, indexing (`page[0]`), `Pages`, `HasNextPage`, `NextPageAsync` and lazy `AutoPagingAsync`. It implements `IReadOnlyList<JsonElement>`.
 
@@ -1035,7 +1072,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (139 operations and 460 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (144 operations and 470 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 
