@@ -334,6 +334,34 @@ jobs:
               throw new InvalidOperationException("Unexpected ticket status result");
           }
 
+          JsonElement? linkedTicket = await client.Tickets.LinkAsync(
+              7,
+              new Dictionary<string, object?> { ["conversation_id"] = 42 });
+          if (linkedTicket is not JsonElement linkedTicketBody || linkedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket link result");
+          }
+
+          JsonElement? unlinkedTicket = await client.Tickets.UnlinkAsync(
+              7,
+              new Dictionary<string, object?> { ["conversation_id"] = 42 });
+          if (unlinkedTicket is not JsonElement unlinkedTicketBody || unlinkedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket unlink result");
+          }
+
+          JsonElement? sharedTicket = await client.Tickets.ShareAsync(8);
+          if (sharedTicket is not JsonElement sharedTicketBody || sharedTicketBody.GetProperty("id").GetInt32() != 8)
+          {
+              throw new InvalidOperationException("Unexpected ticket share result");
+          }
+
+          JsonElement? deletedTicket = await client.Tickets.DeleteAsync(9);
+          if (deletedTicket is not JsonElement deletedTicketBody || deletedTicketBody.GetProperty("id").GetInt32() != 9)
+          {
+              throw new InvalidOperationException("Unexpected ticket delete result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -353,11 +381,28 @@ jobs:
                   }
 
                   if (path.EndsWith("/tickets/7/assign", StringComparison.Ordinal)
-                      || path.EndsWith("/tickets/7/status", StringComparison.Ordinal))
+                      || path.EndsWith("/tickets/7/status", StringComparison.Ordinal)
+                      || path.EndsWith("/tickets/7/link", StringComparison.Ordinal))
                   {
                       return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                       {
                           Content = new StringContent("""{"ticket":{"id":7}}""", Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/tickets/8/share", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent("""{"ticket":{"id":8,"shared":true}}""", Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/tickets/9", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent("""{"ticket":{"id":9}}""", Encoding.UTF8, "application/json"),
                       });
                   }
 

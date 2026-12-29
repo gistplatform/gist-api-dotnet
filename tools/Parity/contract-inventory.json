@@ -760,6 +760,26 @@
       "name": "tickets.change_status",
       "verb": "PATCH",
       "path": "/tickets/:ticket_id/status"
+    },
+    {
+      "name": "tickets.link",
+      "verb": "POST",
+      "path": "/tickets/:ticket_id/link"
+    },
+    {
+      "name": "tickets.unlink",
+      "verb": "DELETE",
+      "path": "/tickets/:ticket_id/link"
+    },
+    {
+      "name": "tickets.share",
+      "verb": "POST",
+      "path": "/tickets/:ticket_id/share"
+    },
+    {
+      "name": "tickets.delete",
+      "verb": "DELETE",
+      "path": "/tickets/:id"
     }
   ],
   "cases": [
@@ -1248,6 +1268,14 @@
     "RES-351",
     "RES-352",
     "RES-353",
-    "RES-354"
+    "RES-354",
+    "RES-355",
+    "RES-356",
+    "RES-357",
+    "RES-358",
+    "RES-359",
+    "RES-360",
+    "RES-361",
+    "RES-362"
   ]
 }

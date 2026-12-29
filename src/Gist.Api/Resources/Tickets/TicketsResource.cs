@@ -125,4 +125,70 @@ public sealed class TicketsResource
             envelope: "ticket",
             cancellationToken: cancellationToken);
     }
+
+    /// <summary>Links an internal ticket to a conversation.</summary>
+    public Task<JsonElement?> LinkAsync(
+        object? ticketId,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath(
+            "tickets",
+            GistClient.RequireId(ticketId, "ticket_id"),
+            "link");
+        return _client.PostAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "ticket",
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Unlinks an internal ticket from a conversation using a JSON DELETE body.</summary>
+    public Task<JsonElement?> UnlinkAsync(
+        object? ticketId,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath(
+            "tickets",
+            GistClient.RequireId(ticketId, "ticket_id"),
+            "link");
+        return _client.DeleteAsync(
+            path,
+            body: GistClient.CopyAttributes(attributes),
+            envelope: "ticket",
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Shares an internal ticket with its contact.</summary>
+    public Task<JsonElement?> ShareAsync(
+        object? ticketId,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath(
+            "tickets",
+            GistClient.RequireId(ticketId, "ticket_id"),
+            "share");
+        return _client.PostAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "ticket",
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Deletes an internal ticket and returns the deleted record.</summary>
+    public Task<JsonElement?> DeleteAsync(
+        object? id,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath("tickets", GistClient.RequireId(id));
+        Dictionary<string, object?> body = GistClient.CopyAttributes(attributes);
+        return _client.DeleteAsync(
+            path,
+            body: body.Count == 0 ? null : body,
+            envelope: "ticket",
+            cancellationToken: cancellationToken);
+    }
 }
