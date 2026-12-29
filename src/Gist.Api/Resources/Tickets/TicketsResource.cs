@@ -18,6 +18,19 @@ public sealed class TicketsResource
         CancellationToken cancellationToken = default)
         => _client.GetPageAsync("/tickets", query, "tickets", cancellationToken);
 
+    /// <summary>Searches tickets with a nested filter query and optional paging, sort and time filters.</summary>
+    public Task<Page> SearchAsync(
+        object? filterQuery = null,
+        IReadOnlyDictionary<string, object?>? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["filter_query"] = filterQuery ?? Array.Empty<object?>(),
+        };
+        return _client.PostPageAsync("/tickets/search", query, body, "tickets", cancellationToken);
+    }
+
     /// <summary>Finds a ticket by id.</summary>
     public Task<JsonElement?> FindAsync(object? id, CancellationToken cancellationToken = default)
         => _client.GetAsync(

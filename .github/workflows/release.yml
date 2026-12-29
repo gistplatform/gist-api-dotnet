@@ -379,6 +379,23 @@ jobs:
               throw new InvalidOperationException("Unexpected ticket result");
           }
 
+          Page searchedTickets = await client.Tickets.SearchAsync(
+              new object[]
+              {
+                  new Dictionary<string, object?>
+                  {
+                      ["criteria"] = new object[]
+                      {
+                          new Dictionary<string, object?> { ["key"] = "kind", ["operator"] = "=", ["value"] = "internal" },
+                      },
+                  },
+              },
+              new Dictionary<string, object?> { ["per_page"] = 2, ["order_by"] = "created_at", ["order"] = "asc" });
+          if (searchedTickets.Count != 1 || searchedTickets[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket search result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -396,11 +413,13 @@ jobs:
                                   ? """{"ticket_types":[{"id":7,"name":"Refund request"}]}"""
                                   : path.EndsWith("/ticket_states", StringComparison.Ordinal)
                                       ? """{"ticket_states":[{"id":3,"archived":true}]}"""
-                                      : path.EndsWith("/tickets/7", StringComparison.Ordinal)
-                                          ? """{"ticket":{"id":7}}"""
-                                          : path.EndsWith("/tickets", StringComparison.Ordinal)
-                                              ? """{"tickets":[{"id":7}],"pages":{}}"""
-                                              : """{"contact":{"id":42,"name":"Jane"}}""";
+                                      : path.EndsWith("/tickets/search", StringComparison.Ordinal)
+                                          ? """{"tickets":[{"id":7}],"pages":{}}"""
+                                          : path.EndsWith("/tickets/7", StringComparison.Ordinal)
+                                              ? """{"ticket":{"id":7}}"""
+                                              : path.EndsWith("/tickets", StringComparison.Ordinal)
+                                                  ? """{"tickets":[{"id":7}],"pages":{}}"""
+                                                  : """{"contact":{"id":42,"name":"Jane"}}""";
                   return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                   {
                       Content = new StringContent(payload, Encoding.UTF8, "application/json"),

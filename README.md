@@ -105,7 +105,7 @@ With `IHttpClientFactory`, configure the named client's handler and infinite `Ti
 
 ## Authentication
 
-Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint.
+Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). Full API keys cover these operations subject to endpoint-specific access checks, key state and expiry.
 
 OAuth access tokens work only on the resources an app's scopes cover; elsewhere the API returns `401` (`AuthenticationException`). The SDK does not perform OAuth authorization flows or token refresh; provide a ready access token.
 
@@ -120,7 +120,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
-Read-only API keys allow GET requests and the allowlisted `Conversations.SearchAsync` (`POST /conversations/search`); any other POST, PATCH or DELETE call raises `PermissionException` (`403`).
+Read-only API keys allow GET requests and the allowlisted `Conversations.SearchAsync` (`POST /conversations/search`) and `Tickets.SearchAsync` (`POST /tickets/search`); any other POST, PATCH or DELETE call raises `PermissionException` (`403`).
 
 The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return `429` (`RateLimitException`); the client retries them as described under [Retries](#retries).
 
@@ -765,9 +765,38 @@ Page cursorTickets = await client.Tickets.ListAsync(new Dictionary<string, objec
     ["starting_after"] = "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMDAwMDAwMDAwLDdd.1735000001000000",
 });
 JsonElement? ticket = await client.Tickets.FindAsync(7);
+
+// Search tickets with nested filter_query criteria and paging, sort and time filters
+Page searchedTickets = await client.Tickets.SearchAsync(
+    new object[]
+    {
+        new Dictionary<string, object?>
+        {
+            ["criteria"] = new object[]
+            {
+                new Dictionary<string, object?> { ["key"] = "kind", ["operator"] = "=", ["value"] = "internal" },
+                new Dictionary<string, object?> { ["key"] = "title", ["operator"] = "~", ["value"] = "refund" },
+            },
+        },
+    },
+    new Dictionary<string, object?>
+    {
+        ["per_page"] = 25,
+        ["order_by"] = "created_at",
+        ["order"] = "asc",
+        ["created_since"] = 1_735_000_000,
+        ["updated_since"] = 1_735_000_100,
+    });
+foreach (JsonElement searchedTicket in searchedTickets)
+{
+    Console.WriteLine(searchedTicket.GetProperty("id"));
+}
+Page? nextSearchedTickets = await searchedTickets.NextPageAsync();
 ```
 
-These read operations require the `read_tickets` OAuth scope or an API key (full or read-only). `TicketTypes.ListAsync` and `TicketStates.ListAsync` return single-page `Page` results with empty `Pages` and no next link; `TicketTypes.ListAsync` and `TicketTypes.FindAsync` accept `archived` in the query map (`true` selects archived types only, omitted selects active types, and an archived type raises `NotFoundException` on find). `TicketStates.ListAsync` includes archived states. `TicketTypes.FindAsync` and `Tickets.FindAsync` validate IDs locally before I/O and unwrap the `ticket_type`/`ticket` envelope. `Tickets.ListAsync` forwards `kind`, `page`, `per_page`, `sort`/`order_by`, `order` and `starting_after` without local business validation, treats `{"tickets":{}}` as an empty `Page`, and follows server `pages.next` links unchanged. Ascending `updated_at` cursors carry an opaque `.bound` microseconds suffix that `NextPageAsync` and `AutoPagingAsync` preserve verbatim through filters to the empty final page. An unavailable ticket workspace or a foreign, missing or malformed ticket/ticket type returns `NotFoundException` (404); invalid `kind` or pagination returns `BadRequestException` (400), missing credentials return `AuthenticationException` (401), and insufficient scope returns `PermissionException` (403).
+These read operations require the `read_tickets` OAuth scope or an API key (full or read-only). `TicketTypes.ListAsync` and `TicketStates.ListAsync` return single-page `Page` results with empty `Pages` and no next link; `TicketTypes.ListAsync` and `TicketTypes.FindAsync` accept `archived` in the query map (`true` selects archived types only, omitted selects active types, and an archived type raises `NotFoundException` on find). `TicketStates.ListAsync` includes archived states. `TicketTypes.FindAsync` and `Tickets.FindAsync` validate IDs locally before I/O and unwrap the `ticket_type`/`ticket` envelope. `Tickets.ListAsync` forwards `kind`, `page`, `per_page`, `sort`/`order_by`, `order` and `starting_after` without local business validation, treats `{"tickets":{}}` as an empty `Page`, and follows server `pages.next` links unchanged. Ascending `updated_at` cursors carry an opaque `.bound` microseconds suffix that `NextPageAsync` and `AutoPagingAsync` preserve verbatim through filters to the empty final page.
+
+`Tickets.SearchAsync(filterQuery, query)` sends `POST /tickets/search`. The JSON body always contains `filter_query`; `null` becomes `[]`, and caller dictionaries and arrays are never mutated. Paging and time options (`page`, `per_page` up to 150, `order`, `order_by`/`sort`, `starting_after`, `created_since`, `updated_since` as Unix seconds) go in the query string, and invalid values are forwarded to the server without local business validation. `NextPageAsync` and `AutoPagingAsync` re-POST the exact original serialized filter body snapshot to each server `pages.next` link (including query filters and the opaque `.bound` cursor suffix), even after callers mutate nested filter inputs; they never switch to GET, do not prefetch, stop when `pages.next` repeats, and end iteration on an empty `{"tickets":{}}` object. POST search is not retried after a 503. Search is permitted for OAuth tokens with `read_tickets`, full API keys, and read-only API keys because `POST /tickets/search` is allowlisted. An unavailable ticket workspace or a foreign, missing or malformed ticket/ticket type returns `NotFoundException` (404); invalid `filter_query` or pagination returns `BadRequestException` (400), missing credentials return `AuthenticationException` (401), insufficient permission returns `PermissionException` (403), and HTTP 200 error bodies raise `UnprocessableEntityException` retaining status 200.
 
 ## Assets
 
@@ -1006,7 +1035,7 @@ All SDK errors inherit from `GistException`. Invalid arguments raise `ArgumentEx
 | `ApiException` | any non-2xx | Base API error class; other statuses including 409, 413 and 3xx raise it directly. Exposes `Status`, `Headers` (lowercase keys), `Body`, `Errors` (only object entries from `errors`), `Code` and `Message`. |
 | `BadRequestException` | 400 | |
 | `AuthenticationException` | 401 | Invalid token, or an OAuth token on a resource it cannot access. |
-| `PermissionException` | 403 | Also raised when a read-only API key attempts a write other than `Conversations.SearchAsync`. |
+| `PermissionException` | 403 | Also raised when a read-only API key attempts a write other than the allowlisted search POSTs `Conversations.SearchAsync` and `Tickets.SearchAsync`. |
 | `NotFoundException` | 404 | |
 | `UnprocessableEntityException` | 422, or 200 with `errors` | Also raised when the API answers HTTP 200 with an `errors` body instead of the expected record or list key (`Status` stays 200). |
 | `RateLimitException` | 429 | Adds nullable `Limit` (`long?`) and `ResetAt` (`DateTimeOffset?`) parsed from `X-RateLimit-Limit` and `X-RateLimit-Reset`; invalid or absent values yield `null`. |
@@ -1072,7 +1101,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (144 operations and 470 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (145 operations and 472 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 
