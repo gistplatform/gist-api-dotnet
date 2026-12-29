@@ -38,6 +38,8 @@ public sealed class ResourceReadersTests
         Assert.IsType<DealsResource>(client.Deals);
         Assert.IsType<ArticlesResource>(client.Articles);
         Assert.IsType<CollectionsResource>(client.Collections);
+        Assert.IsType<ArticleRedirectsResource>(client.ArticleRedirects);
+        Assert.Same(client.ArticleRedirects, client.ArticleRedirects);
         Assert.IsType<AssetsResource>(client.Assets);
         Assert.IsType<NewsCentersResource>(client.NewsCenters);
         Assert.IsType<NewsItemsResource>(client.NewsItems);

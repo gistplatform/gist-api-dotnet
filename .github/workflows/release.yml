@@ -334,18 +334,26 @@ jobs:
               throw new InvalidOperationException("Unexpected consumer result");
           }
 
+          JsonElement? redirect = await client.ArticleRedirects.FindAsync(8);
+          if (redirect is not JsonElement redirectBody || redirectBody.GetProperty("id").GetInt32() != 8)
+          {
+              throw new InvalidOperationException("Unexpected redirect result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
           {
               protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-                  => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+              {
+                  string payload = request.RequestUri!.AbsolutePath.EndsWith("/article_redirects/8", StringComparison.Ordinal)
+                      ? """{"redirect":{"id":8}}"""
+                      : """{"contact":{"id":42,"name":"Jane"}}""";
+                  return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                   {
-                      Content = new StringContent(
-                          """{"contact":{"id":42,"name":"Jane"}}""",
-                          Encoding.UTF8,
-                          "application/json"),
+                      Content = new StringContent(payload, Encoding.UTF8, "application/json"),
                   });
+              }
           }
           CS
           export NUGET_PACKAGES="$consumer/packages"

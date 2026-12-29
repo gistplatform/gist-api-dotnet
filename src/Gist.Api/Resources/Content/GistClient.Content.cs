@@ -4,6 +4,7 @@ public sealed partial class GistClient
 {
     private ArticlesResource? _articles;
     private CollectionsResource? _collections;
+    private ArticleRedirectsResource? _articleRedirects;
     private AssetsResource? _assets;
     private NewsCentersResource? _newsCenters;
     private NewsItemsResource? _newsItems;
@@ -15,6 +16,10 @@ public sealed partial class GistClient
     /// <summary>Gets the collections resource.</summary>
     public CollectionsResource Collections
         => LazyInitializer.EnsureInitialized(ref _collections, () => new CollectionsResource(this));
+
+    /// <summary>Gets the article redirects resource.</summary>
+    public ArticleRedirectsResource ArticleRedirects
+        => LazyInitializer.EnsureInitialized(ref _articleRedirects, () => new ArticleRedirectsResource(this));
 
     /// <summary>Gets the assets resource.</summary>
     public AssetsResource Assets

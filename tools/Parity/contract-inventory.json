@@ -650,6 +650,31 @@
       "name": "ecommerce.carts.delete",
       "verb": "DELETE",
       "path": "/ecommerce/stores/:store_id/customers/:customer_id/cart"
+    },
+    {
+      "name": "article_redirects.list",
+      "verb": "GET",
+      "path": "/article_redirects"
+    },
+    {
+      "name": "article_redirects.find",
+      "verb": "GET",
+      "path": "/article_redirects/:id"
+    },
+    {
+      "name": "article_redirects.create",
+      "verb": "POST",
+      "path": "/article_redirects"
+    },
+    {
+      "name": "article_redirects.update",
+      "verb": "PATCH",
+      "path": "/article_redirects/:id"
+    },
+    {
+      "name": "article_redirects.delete",
+      "verb": "DELETE",
+      "path": "/article_redirects/:id"
     }
   ],
   "cases": [
@@ -1094,6 +1119,16 @@
     "RES-307",
     "RES-308",
     "RES-309",
-    "RES-310"
+    "RES-310",
+    "RES-311",
+    "RES-312",
+    "RES-313",
+    "RES-314",
+    "RES-315",
+    "RES-316",
+    "RES-317",
+    "RES-318",
+    "RES-319",
+    "RES-320"
   ]
 }

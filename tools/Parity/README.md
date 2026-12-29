@@ -1,8 +1,8 @@
 # Gist.Api parity tool
 
 Offline parity checker for the shared SDK contract. It uses the embedded
-`contract-inventory.json` (version 1, derived from the 130 operation rows and
-442 named cases in `docs/sdk/contract.md`), reflects over the public
+`contract-inventory.json` (version 1, derived from the 135 operation rows and
+452 named cases in `docs/sdk/contract.md`), reflects over the public
 `GistClient` and resource methods including nested ecommerce resources, and
 discovers xUnit `Fact`/`Theory` methods and their `Operation`/`Case` traits
 from the compiled `Gist.Api.Tests.dll` assembly.
@@ -17,7 +17,10 @@ the contract and the versioned inventory for ordered operation names, verbs, pat
 validates the public API and test mappings against the versioned inventory.
 Both commands exit nonzero with diagnostics on drift, malformed inventory,
 missing/unknown/duplicate mappings, skipped tests, non-runnable traits,
-untested operations, missing methods, or missing cases.
+untested operations, missing methods, or missing cases. The embedded inventory
+is checked against an explicit `CaseRange` manifest, so noncontiguous slices
+can be added by declaring their ranges without accepting arbitrary subsets or
+gaps.
 
 The tool has no package references. Its xUnit tests live in a separate project
 under `tools/Parity/Tests` that links the tool sources and uses the repository's
