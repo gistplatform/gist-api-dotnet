@@ -5,11 +5,27 @@ namespace Gist.Api.Parity;
 
 internal sealed record OperationSpec(string Name, string Verb, string Path);
 
+internal sealed record CaseRange(string Prefix, int Start, int End)
+{
+    public int Count => End - Start + 1;
+
+    public bool Contains(string prefix, int number)
+        => string.Equals(Prefix, prefix, StringComparison.Ordinal) && number >= Start && number <= End;
+}
+
 internal sealed class ContractInventory
 {
     public const int CurrentVersion = 1;
-    public const int ExpectedOperations = 130;
-    public const int ExpectedCases = 442;
+    public const int ExpectedOperations = 189;
+    public const int ExpectedCases = 560;
+    public const int ExpectedCoreCases = 132;
+    public const int ExpectedResourceCases = 428;
+
+    public static IReadOnlyList<CaseRange> ExpectedCaseRanges { get; } =
+    [
+        new CaseRange("CORE", 1, ExpectedCoreCases),
+        new CaseRange("RES", 1, ExpectedResourceCases),
+    ];
 
     public int Version { get; init; } = CurrentVersion;
 
@@ -174,6 +190,12 @@ internal static class ContractParser
                 continue;
             }
 
+            if (IsTableHeaderRow(lines, i) && !trimmed.StartsWith("| Case ID |", StringComparison.Ordinal))
+            {
+                RejectCaseRowsAfterCaseTable(lines, i);
+                break;
+            }
+
             List<string> cells = SplitTableRow(trimmed, i + 1, 5);
             if (cells[0] == "Case ID")
             {
@@ -230,6 +252,27 @@ internal static class ContractParser
         return cases;
     }
 
+    private static void RejectCaseRowsAfterCaseTable(string[] lines, int start)
+    {
+        for (int i = start; i < lines.Length; i++)
+        {
+            string trimmed = lines[i].Trim();
+            if (!trimmed.StartsWith('|'))
+            {
+                continue;
+            }
+
+            int cellEnd = trimmed.IndexOf('|', 1);
+            string firstCell = (cellEnd < 0 ? trimmed[1..] : trimmed[1..cellEnd]).Trim();
+            if (firstCell.StartsWith("CORE-", StringComparison.Ordinal)
+                || firstCell.StartsWith("RES-", StringComparison.Ordinal))
+            {
+                throw new FormatException(
+                    $"contract line {i + 1}: named case row '{firstCell}' appears outside the named case table");
+            }
+        }
+    }
+
     private static List<string> SplitTableRow(string trimmed, int lineNumber, int expectedColumns)
     {
         if (trimmed.Length < 2 || !trimmed.EndsWith('|'))
@@ -247,6 +290,17 @@ internal static class ContractParser
         return [.. cells];
     }
 
+    private static bool IsTableHeaderRow(string[] lines, int index)
+        => index + 1 < lines.Length
+            && IsTableRow(lines[index + 1].Trim())
+            && SplitRawCells(lines[index + 1].Trim()).All(IsSeparatorCell);
+
+    private static bool IsTableRow(string trimmed)
+        => trimmed.Length >= 2 && trimmed.StartsWith('|') && trimmed.EndsWith('|');
+
+    private static string[] SplitRawCells(string trimmed)
+        => trimmed[1..^1].Split('|').Select(cell => cell.Trim()).ToArray();
+
     private static bool IsSeparatorCell(string cell)
         => cell.Length >= 3 && cell.All(character => character is '-' or ':');
 
@@ -256,9 +310,6 @@ internal static class ContractParser
 
 internal static class InventoryParser
 {
-    private const int ExpectedCoreCases = 132;
-    private const int ExpectedResourceCases = 310;
-
     public static ContractInventory Parse(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -401,9 +452,6 @@ internal static class InventoryParser
         }
 
         var cases = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        int coreCount = 0;
-        int resourceCount = 0;
         int index = 0;
         foreach (JsonElement item in element.EnumerateArray())
         {
@@ -414,16 +462,50 @@ internal static class InventoryParser
                 throw new FormatException($"malformed inventory: invalid case ID '{caseId}'");
             }
 
-            (string prefix, int number) = ParseCaseId(caseId);
-            int maximum = prefix == "CORE" ? ExpectedCoreCases : ExpectedResourceCases;
-            if (number < 1 || number > maximum)
+            cases.Add(caseId);
+        }
+
+        ValidateCaseCoverage(
+            cases,
+            ContractInventory.ExpectedCaseRanges,
+            ContractInventory.ExpectedCoreCases,
+            ContractInventory.ExpectedResourceCases);
+        return cases;
+    }
+
+    internal static void ValidateCaseCoverage(
+        IReadOnlyList<string> cases,
+        IReadOnlyList<CaseRange> expectedRanges,
+        int expectedCoreCases,
+        int expectedResourceCases)
+    {
+        int expectedTotal = expectedCoreCases + expectedResourceCases;
+        int rangeTotal = expectedRanges.Sum(range => range.Count);
+        if (rangeTotal != expectedTotal)
+        {
+            throw new FormatException(
+                $"malformed inventory: expected case ranges cover {rangeTotal} cases, expected {expectedTotal}");
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int coreCount = 0;
+        int resourceCount = 0;
+        foreach (string caseId in cases)
+        {
+            if (!ContractParser.IsValidCaseId(caseId))
             {
-                throw new FormatException($"malformed inventory: case ID '{caseId}' is out of range");
+                throw new FormatException($"malformed inventory: invalid case ID '{caseId}'");
             }
 
             if (!seen.Add(caseId))
             {
                 throw new FormatException($"malformed inventory: duplicate case ID '{caseId}'");
+            }
+
+            (string prefix, int number) = ParseCaseId(caseId);
+            if (!expectedRanges.Any(range => range.Contains(prefix, number)))
+            {
+                throw new FormatException($"malformed inventory: case ID '{caseId}' is out of range");
             }
 
             if (prefix == "CORE")
@@ -434,23 +516,19 @@ internal static class InventoryParser
             {
                 resourceCount++;
             }
-
-            cases.Add(caseId);
         }
 
-        if (cases.Count != ContractInventory.ExpectedCases)
+        if (cases.Count != expectedTotal)
         {
             throw new FormatException(
-                $"malformed inventory: expected {ContractInventory.ExpectedCases} cases, found {cases.Count}");
+                $"malformed inventory: expected {expectedTotal} cases, found {cases.Count}");
         }
 
-        if (coreCount != ExpectedCoreCases || resourceCount != ExpectedResourceCases)
+        if (coreCount != expectedCoreCases || resourceCount != expectedResourceCases)
         {
             throw new FormatException(
-                $"malformed inventory: expected {ExpectedCoreCases} CORE and {ExpectedResourceCases} RES cases, found {coreCount} CORE and {resourceCount} RES");
+                $"malformed inventory: expected {expectedCoreCases} CORE and {expectedResourceCases} RES cases, found {coreCount} CORE and {resourceCount} RES");
         }
-
-        return cases;
     }
 
     private static string ReadString(JsonElement element, string description)

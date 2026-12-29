@@ -71,6 +71,26 @@ public sealed class NewsItemsResource
         return _client.DeleteAsync(path, expect: "message", cancellationToken: cancellationToken);
     }
 
+    /// <summary>Previews shipping ordered ideas in a news center without publishing and unwraps the preview envelope.</summary>
+    public Task<JsonElement?> ShippingPreviewAsync(
+        object? newsCenterId,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath(
+            "news_centers",
+            GistClient.RequireId(newsCenterId, "news_center_id"),
+            "news_items",
+            "shipping_preview");
+        Dictionary<string, object?> body = GistClient.CopyAttributes(attributes);
+        if (body.ContainsKey("shipping_review"))
+        {
+            throw new ArgumentException("shipping_review is not accepted");
+        }
+
+        return _client.PostAsync(path, body, envelope: "preview", cancellationToken: cancellationToken);
+    }
+
     private static string ItemsPath(object? newsCenterId)
         => GistClient.BuildPath(
             "news_centers",

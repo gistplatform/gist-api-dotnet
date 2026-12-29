@@ -208,18 +208,815 @@ jobs:
               throw new InvalidOperationException("Unexpected consumer result");
           }
 
+          JsonElement? redirect = await client.ArticleRedirects.FindAsync(8);
+          if (redirect is not JsonElement redirectBody || redirectBody.GetProperty("id").GetInt32() != 8)
+          {
+              throw new InvalidOperationException("Unexpected redirect result");
+          }
+
+          Page homeContents = await client.HelpCenter.ContentsAsync();
+          if (homeContents.Count != 1 || homeContents[0].GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected contents result");
+          }
+
+          JsonElement? updatedContents = await client.Collections.UpdateContentsAsync(
+              "42",
+              new Dictionary<string, object?> { ["order"] = new[] { "collection_8" } });
+          if (updatedContents is not JsonElement contentsBody || !contentsBody.GetProperty("success").GetBoolean())
+          {
+              throw new InvalidOperationException("Unexpected contents update result");
+          }
+
+          Page ticketTypes = await client.TicketTypes.ListAsync(
+              new Dictionary<string, object?> { ["archived"] = true });
+          if (ticketTypes.Count != 1 || ticketTypes[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket types result");
+          }
+
+          Page ticketStates = await client.TicketStates.ListAsync();
+          if (ticketStates.Count != 1 || !ticketStates[0].GetProperty("archived").GetBoolean())
+          {
+              throw new InvalidOperationException("Unexpected ticket states result");
+          }
+
+          Page tickets = await client.Tickets.ListAsync(new Dictionary<string, object?> { ["kind"] = "internal" });
+          if (tickets.Count != 1 || tickets[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected tickets result");
+          }
+
+          JsonElement? ticket = await client.Tickets.FindAsync(7);
+          if (ticket is not JsonElement ticketBody || ticketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket result");
+          }
+
+          Page searchedTickets = await client.Tickets.SearchAsync(
+              new object[]
+              {
+                  new Dictionary<string, object?>
+                  {
+                      ["criteria"] = new object[]
+                      {
+                          new Dictionary<string, object?> { ["key"] = "kind", ["operator"] = "=", ["value"] = "internal" },
+                      },
+                  },
+              },
+              new Dictionary<string, object?> { ["per_page"] = 2, ["order_by"] = "created_at", ["order"] = "asc" });
+          if (searchedTickets.Count != 1 || searchedTickets[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket search result");
+          }
+
+          JsonElement? createdTicket = await client.Tickets.CreateAsync(new Dictionary<string, object?>
+          {
+              ["ticket_type_id"] = 9,
+              ["title"] = "Refund",
+              ["contact"] = new Dictionary<string, object?> { ["id"] = 42 },
+              ["message"] = new Dictionary<string, object?>
+              {
+                  ["body"] = "I was charged twice",
+                  ["from"] = new Dictionary<string, object?> { ["type"] = "contact" },
+              },
+          });
+          if (createdTicket is not JsonElement createdTicketBody || createdTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket create result");
+          }
+
+          JsonElement? convertedTicket = await client.Conversations.ConvertToTicketAsync(
+              42,
+              new Dictionary<string, object?> { ["ticket_type_id"] = 9 });
+          if (convertedTicket is not JsonElement convertedTicketBody || convertedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket conversion result");
+          }
+
+          JsonElement? updatedTicket = await client.Tickets.UpdateAsync(
+              7,
+              new Dictionary<string, object?> { ["title"] = "Recount", ["skip_notifications"] = false });
+          if (updatedTicket is not JsonElement updatedTicketBody || updatedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket update result");
+          }
+
+          Page ticketMessages = await client.Tickets.MessagesAsync(
+              7,
+              new Dictionary<string, object?> { ["order_by"] = "created_at", ["order"] = "desc" });
+          if (ticketMessages.Count != 1 || ticketMessages[0].GetProperty("id").GetInt32() != 21)
+          {
+              throw new InvalidOperationException("Unexpected ticket messages result");
+          }
+
+          JsonElement? addedNote = await client.Tickets.AddNoteAsync(
+              7,
+              new Dictionary<string, object?> { ["teammate_id"] = 5, ["body"] = "Stock checked" });
+          if (addedNote is not JsonElement addedNoteBody || addedNoteBody.GetProperty("id").GetInt32() != 21)
+          {
+              throw new InvalidOperationException("Unexpected ticket note result");
+          }
+
+          JsonElement? assignedTicket = await client.Tickets.AssignAsync(
+              7,
+              new Dictionary<string, object?> { ["assignee_id"] = 5 });
+          if (assignedTicket is not JsonElement assignedTicketBody || assignedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket assign result");
+          }
+
+          JsonElement? statusTicket = await client.Tickets.ChangeStatusAsync(
+              7,
+              new Dictionary<string, object?> { ["state"] = "closed" });
+          if (statusTicket is not JsonElement statusTicketBody || statusTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket status result");
+          }
+
+          JsonElement? linkedTicket = await client.Tickets.LinkAsync(
+              7,
+              new Dictionary<string, object?> { ["conversation_id"] = 42 });
+          if (linkedTicket is not JsonElement linkedTicketBody || linkedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket link result");
+          }
+
+          JsonElement? unlinkedTicket = await client.Tickets.UnlinkAsync(
+              7,
+              new Dictionary<string, object?> { ["conversation_id"] = 42 });
+          if (unlinkedTicket is not JsonElement unlinkedTicketBody || unlinkedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket unlink result");
+          }
+
+          JsonElement? sharedTicket = await client.Tickets.ShareAsync(8);
+          if (sharedTicket is not JsonElement sharedTicketBody || sharedTicketBody.GetProperty("id").GetInt32() != 8)
+          {
+              throw new InvalidOperationException("Unexpected ticket share result");
+          }
+
+          JsonElement? deletedTicket = await client.Tickets.DeleteAsync(9);
+          if (deletedTicket is not JsonElement deletedTicketBody || deletedTicketBody.GetProperty("id").GetInt32() != 9)
+          {
+              throw new InvalidOperationException("Unexpected ticket delete result");
+          }
+
+          Page ideas = await client.Ideas.ListAsync(
+              new Dictionary<string, object?> { ["q"] = "export", ["status"] = "open" });
+          if (ideas.Count != 1 || ideas[0].GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected ideas list result");
+          }
+
+          JsonElement? idea = await client.Ideas.FindAsync(42);
+          if (idea is not JsonElement ideaBody || ideaBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected idea find result");
+          }
+
+          JsonElement? createdIdea = await client.Ideas.CreateAsync(
+              new Dictionary<string, object?> { ["title"] = "Export reports as CSV" });
+          if (createdIdea is not JsonElement createdIdeaBody || createdIdeaBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected idea create result");
+          }
+
+          JsonElement? updatedIdea = await client.Ideas.UpdateAsync(
+              42,
+              new Dictionary<string, object?> { ["description"] = null });
+          if (updatedIdea is not JsonElement updatedIdeaBody || updatedIdeaBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected idea update result");
+          }
+
+          JsonElement? ideaPreview = await client.Ideas.StatusPreviewAsync(
+              42,
+              new Dictionary<string, object?> { ["status"] = "in_progress", ["update_both"] = false });
+          if (ideaPreview is not JsonElement ideaPreviewBody
+              || ideaPreviewBody.GetProperty("review").GetString() != "review-token-42")
+          {
+              throw new InvalidOperationException("Unexpected idea status preview result");
+          }
+
+          JsonElement? changedIdea = await client.Ideas.ChangeStatusAsync(
+              42,
+              new Dictionary<string, object?>
+              {
+                  ["status"] = "in_progress",
+                  ["update_both"] = false,
+                  ["review"] = ideaPreviewBody.GetProperty("review").GetString(),
+              });
+          if (changedIdea is not JsonElement changedIdeaBody
+              || changedIdeaBody.GetProperty("status").GetString() != "in_progress")
+          {
+              throw new InvalidOperationException("Unexpected idea status change result");
+          }
+
+          JsonElement? issueLinks = await client.IdeaIssues.ListAsync(42);
+          if (issueLinks is not JsonElement issueLinksBody
+              || issueLinksBody.GetProperty("issues")[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected idea issues list result");
+          }
+
+          JsonElement? searchedIssues = await client.IdeaIssues.SearchAsync(
+              42,
+              new Dictionary<string, object?> { ["provider"] = "app-27", ["query"] = "Export" });
+          if (searchedIssues is not JsonElement searchedIssuesBody
+              || searchedIssuesBody.GetProperty("issues")[0].GetProperty("external_id").GetString() != "ext-7")
+          {
+              throw new InvalidOperationException("Unexpected idea issues search result");
+          }
+
+          JsonElement? createdIssue = await client.IdeaIssues.CreateAsync(
+              42,
+              new Dictionary<string, object?> { ["identifier"] = "ENG-7" });
+          if (createdIssue is not JsonElement createdIssueBody
+              || createdIssueBody.GetProperty("issues")[0].GetProperty("identifier").GetString() != "ENG-7")
+          {
+              throw new InvalidOperationException("Unexpected idea issue create result");
+          }
+
+          JsonElement? updatedIssue = await client.IdeaIssues.UpdateAsync(
+              42,
+              7,
+              new Dictionary<string, object?> { ["sync"] = false, ["confirm"] = true });
+          if (updatedIssue is not JsonElement updatedIssueBody
+              || updatedIssueBody.GetProperty("issues")[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected idea issue update result");
+          }
+
+          JsonElement? refreshedIssue = await client.IdeaIssues.RefreshAsync(42, 7);
+          if (refreshedIssue is not JsonElement refreshedIssueBody
+              || refreshedIssueBody.GetProperty("issues")[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected idea issue refresh result");
+          }
+
+          JsonElement? acceptedEvent = await client.IdeaIssues.StatusEventAsync(
+              42,
+              7,
+              new Dictionary<string, object?>
+              {
+                  ["delivery_id"] = "123e4567-e89b-12d3-a456-426614174000",
+                  ["timestamp"] = 1_800_000_000,
+                  ["external_id"] = "ext-7",
+                  ["state_type"] = "completed",
+              });
+          if (acceptedEvent is not JsonElement acceptedEventBody
+              || !acceptedEventBody.GetProperty("accepted").GetBoolean())
+          {
+              throw new InvalidOperationException("Unexpected idea issue status event result");
+          }
+
+          JsonElement? unlinkedIssue = await client.IdeaIssues.UnlinkAsync(
+              42,
+              7,
+              new Dictionary<string, object?> { ["confirm"] = true });
+          if (unlinkedIssue is not JsonElement unlinkedIssueBody
+              || unlinkedIssueBody.GetProperty("issues")[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected idea issue unlink result");
+          }
+
+          Page insights = await client.Insights.ListAsync(
+              new Dictionary<string, object?> { ["origin"] = "external", ["from"] = "2026-01-01", ["to"] = "2026-02-01" });
+          if (insights.Count != 1 || insights[0].GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected insights list result");
+          }
+
+          JsonElement? insight = await client.Insights.FindAsync(42);
+          if (insight is not JsonElement insightBody || insightBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected insight find result");
+          }
+
+          JsonElement? createdInsight = await client.Insights.CreateAsync(new Dictionary<string, object?>
+          {
+              ["origin"] = "external",
+              ["kind"] = "asked",
+              ["quote"] = "Export all results",
+              ["said_at"] = "2026-12-01T09:00:00Z",
+              ["request_id"] = "case-12",
+          });
+          if (createdInsight is not JsonElement createdInsightBody || createdInsightBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected insight create result");
+          }
+
+          JsonElement? updatedInsight = await client.Insights.UpdateAsync(
+              42,
+              new Dictionary<string, object?> { ["idea_id"] = null, ["source_url"] = null });
+          if (updatedInsight is not JsonElement updatedInsightBody
+              || updatedInsightBody.GetProperty("idea_id").ValueKind != JsonValueKind.Null
+              || updatedInsightBody.GetProperty("source_url").ValueKind != JsonValueKind.Null)
+          {
+              throw new InvalidOperationException("Unexpected insight update result");
+          }
+
+          JsonElement? extraction = await client.Insights.ExtractAsync(new Dictionary<string, object?>
+          {
+              ["request_id"] = "interview-42",
+              ["confirm"] = true,
+              ["messages"] = new[]
+              {
+                  new Dictionary<string, object?> { ["from"] = "customer", ["text"] = "Need a calendar" },
+              },
+          });
+          if (extraction is not JsonElement extractionBody
+              || extractionBody.GetProperty("status").GetString() != "queued")
+          {
+              throw new InvalidOperationException("Unexpected insight extraction result");
+          }
+
+          JsonElement? fetchedExtraction = await client.Insights.ExtractionAsync("interview-42");
+          if (fetchedExtraction is not JsonElement fetchedExtractionBody
+              || fetchedExtractionBody.GetProperty("status").GetString() != "completed")
+          {
+              throw new InvalidOperationException("Unexpected insight extraction lookup result");
+          }
+
+          Page boards = await client.Boards.ListAsync(
+              new Dictionary<string, object?> { ["page"] = 1, ["per_page"] = 20 });
+          if (boards.Count != 1 || boards[0].GetProperty("id").GetInt32() != 3)
+          {
+              throw new InvalidOperationException("Unexpected boards list result");
+          }
+
+          JsonElement? board = await client.Boards.FindAsync(3);
+          if (board is not JsonElement boardBody || boardBody.GetProperty("name").GetString() != "Feature requests")
+          {
+              throw new InvalidOperationException("Unexpected board find result");
+          }
+
+          Page roadmapPosts = await client.Roadmap.ListAsync(
+              new Dictionary<string, object?> { ["board_id"] = 3, ["status"] = "planned" });
+          if (roadmapPosts.Count != 1 || roadmapPosts[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected roadmap list result");
+          }
+
+          JsonElement? roadmapPost = await client.Roadmap.FindAsync(7);
+          if (roadmapPost is not JsonElement roadmapPostBody || roadmapPostBody.GetProperty("board_id").GetInt32() != 3)
+          {
+              throw new InvalidOperationException("Unexpected roadmap find result");
+          }
+
+          Page privatePosts = await client.Posts.ListAsync(
+              new Dictionary<string, object?> { ["state"] = "draft", ["idea_id"] = 42 });
+          if (privatePosts.Count != 1 || privatePosts[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected posts list result");
+          }
+
+          JsonElement? privatePost = await client.Posts.FindAsync(7);
+          if (privatePost is not JsonElement privatePostBody
+              || privatePostBody.GetProperty("draft").GetProperty("title").GetString() != "Export filtered report")
+          {
+              throw new InvalidOperationException("Unexpected posts find result");
+          }
+
+          JsonElement? createdPost = await client.Posts.CreateAsync(
+              new Dictionary<string, object?> { ["idea_id"] = 42 });
+          if (createdPost is not JsonElement createdPostBody || createdPostBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected posts create result");
+          }
+
+          JsonElement? updatedPost = await client.Posts.UpdateAsync(7, new Dictionary<string, object?>
+          {
+              ["title"] = "Export filtered reports",
+              ["body_html"] = "<p>Download the selected rows.</p>",
+              ["board_id"] = null,
+              ["assignee_id"] = null,
+              ["version"] = 2,
+          });
+          if (updatedPost is not JsonElement updatedPostBody
+              || updatedPostBody.GetProperty("version").GetInt32() != 3
+              || updatedPostBody.GetProperty("draft").GetProperty("assignee_id").ValueKind != JsonValueKind.Null)
+          {
+              throw new InvalidOperationException("Unexpected posts update result");
+          }
+
+          JsonElement? publicationPreview = await client.Posts.PreviewAsync(7, new Dictionary<string, object?>
+          {
+              ["version"] = 2,
+              ["status"] = "planned",
+          });
+          if (publicationPreview is not JsonElement publicationPreviewBody
+              || publicationPreviewBody.GetProperty("status").GetString() != "planned"
+              || publicationPreviewBody.GetProperty("review").GetString() != "post-review-token-7")
+          {
+              throw new InvalidOperationException("Unexpected posts preview result");
+          }
+
+          JsonElement? publishedPost = await client.Posts.PublishAsync(7, new Dictionary<string, object?>
+          {
+              ["version"] = 2,
+              ["status"] = "planned",
+              ["review"] = publicationPreviewBody.GetProperty("review").GetString(),
+          });
+          if (publishedPost is not JsonElement publishedPostBody
+              || publishedPostBody.GetProperty("state").GetString() != "published"
+              || publishedPostBody.GetProperty("version").GetInt32() != 3)
+          {
+              throw new InvalidOperationException("Unexpected posts publish result");
+          }
+
+          JsonElement? postStatusPreview = await client.Posts.StatusPreviewAsync(8, new Dictionary<string, object?>
+          {
+              ["version"] = 4,
+              ["status"] = "planned",
+              ["update_both"] = false,
+          });
+          if (postStatusPreview is not JsonElement postStatusPreviewBody
+              || postStatusPreviewBody.GetProperty("next_post").GetString() != "planned"
+              || postStatusPreviewBody.GetProperty("review").GetString() != "status-review-token-8")
+          {
+              throw new InvalidOperationException("Unexpected posts status preview result");
+          }
+
+          JsonElement? changedStatusPost = await client.Posts.ChangeStatusAsync(8, new Dictionary<string, object?>
+          {
+              ["version"] = 4,
+              ["status"] = "planned",
+              ["update_both"] = false,
+              ["review"] = postStatusPreviewBody.GetProperty("review").GetString(),
+          });
+          if (changedStatusPost is not JsonElement changedStatusPostBody
+              || changedStatusPostBody.GetProperty("status").GetString() != "planned"
+              || changedStatusPostBody.GetProperty("version").GetInt32() != 5)
+          {
+              throw new InvalidOperationException("Unexpected posts status change result");
+          }
+
+          JsonElement? unpublishedPost = await client.Posts.UnpublishAsync(9, new Dictionary<string, object?>
+          {
+              ["version"] = 4,
+          });
+          if (unpublishedPost is not JsonElement unpublishedPostBody
+              || unpublishedPostBody.GetProperty("state").GetString() != "unpublished"
+              || unpublishedPostBody.GetProperty("version").GetInt32() != 5)
+          {
+              throw new InvalidOperationException("Unexpected posts unpublish result");
+          }
+
+          JsonElement? newsShippingPreview = await client.NewsItems.ShippingPreviewAsync(
+              3,
+              new Dictionary<string, object?>
+              {
+                  ["idea_ids"] = new[] { 42, 57 },
+                  ["ship_posts_on_publish"] = false,
+              });
+          if (newsShippingPreview is not JsonElement newsShippingPreviewBody
+              || newsShippingPreviewBody.GetProperty("review").GetString() != "shipping-review-token-3")
+          {
+              throw new InvalidOperationException("Unexpected news shipping preview result");
+          }
+
+          JsonElement[] newsShippingChanges = newsShippingPreviewBody.GetProperty("changes").EnumerateArray().ToArray();
+          if (newsShippingChanges.Length != 2
+              || newsShippingChanges[0].GetProperty("topic_id").GetInt32() != 42
+              || newsShippingChanges[1].GetProperty("topic_id").GetInt32() != 57)
+          {
+              throw new InvalidOperationException("Unexpected news shipping preview changes");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
           {
               protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-                  => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+              {
+                  string path = request.RequestUri!.AbsolutePath;
+                  if (path.EndsWith("/tickets/7/messages", StringComparison.Ordinal))
                   {
-                      Content = new StringContent(
-                          """{"contact":{"id":42,"name":"Jane"}}""",
-                          Encoding.UTF8,
-                          "application/json"),
+                      string messagePayload = request.Method == HttpMethod.Get
+                          ? """{"messages":[{"id":21}],"pages":{}}"""
+                          : """{"message":{"id":21}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(messagePayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/tickets/7/assign", StringComparison.Ordinal)
+                      || path.EndsWith("/tickets/7/status", StringComparison.Ordinal)
+                      || path.EndsWith("/tickets/7/link", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent("""{"ticket":{"id":7}}""", Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/tickets/8/share", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent("""{"ticket":{"id":8,"shared":true}}""", Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/tickets/9", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent("""{"ticket":{"id":9}}""", Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/status_preview", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"preview":{"topic_id":42,"next_idea":"in_progress","review":"review-token-42"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/change_status", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"idea":{"id":42,"status":"in_progress"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/issues/search", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"issues":[{"external_id":"ext-7","identifier":"ENG-7"}]}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/issues/7/status", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"accepted":true}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/issues/7/refresh", StringComparison.Ordinal)
+                      || path.EndsWith("/ideas/42/issues/7", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"issues":[{"id":7,"identifier":"ENG-7"}]}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/issues", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"issues":[{"id":7,"identifier":"ENG-7"}]}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent("""{"idea":{"id":42}}""", Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas", StringComparison.Ordinal))
+                  {
+                      string ideasPayload = request.Method == HttpMethod.Get
+                          ? """{"ideas":[{"id":42}],"total_count":1,"pages":{}}"""
+                          : """{"idea":{"id":42}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(ideasPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/boards/3", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"board":{"id":3,"name":"Feature requests"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/boards", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"boards":[{"id":3,"name":"Feature requests"}],"total_count":1,"pages":{}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/roadmap/7", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"post":{"id":7,"title":"Export filtered reports","body_html":"<p>Download the selected rows.</p>","board_id":3,"status":"planned","votes":12,"published_at":"2026-12-20T10:00:00.000Z"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/roadmap", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"roadmap":[{"id":7,"title":"Export filtered reports"}],"total_count":1,"pages":{}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/7/preview", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"preview":{"post":{"id":7},"status":"planned","review":"post-review-token-7"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/7/publish", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"post":{"id":7,"state":"published","version":3}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/8/status_preview", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"preview":{"next_post":"planned","review":"status-review-token-8"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/8/change_status", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"post":{"id":8,"status":"planned","version":5}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/9/unpublish", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"post":{"id":9,"state":"unpublished","version":5}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/news_centers/3/news_items/shipping_preview", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"preview":{"review":"shipping-review-token-3","changes":[{"topic_id":42},{"topic_id":57}]}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/7", StringComparison.Ordinal))
+                  {
+                      string postPayload = request.Method == HttpMethod.Get
+                          ? """{"post":{"id":7,"idea_id":42,"state":"draft","version":2,"draft":{"title":"Export filtered report","body_html":"<p>Download the selected rows.</p>","board_id":3,"assignee_id":5},"live":null}}"""
+                          : """{"post":{"id":7,"version":3,"draft":{"title":"Export filtered reports","body_html":"<p>Download the selected rows.</p>","board_id":null,"assignee_id":null}}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(postPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts", StringComparison.Ordinal))
+                  {
+                      string postPayload = request.Method == HttpMethod.Get
+                          ? """{"posts":[{"id":7,"state":"draft"}],"total_count":1,"pages":{}}"""
+                          : """{"post":{"id":7,"idea_id":42,"state":"draft"}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(postPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/insights/extractions/interview-42", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"extraction":{"status":"completed","candidates":[]}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/insights/extractions", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"extraction":{"status":"queued"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/insights/42", StringComparison.Ordinal))
+                  {
+                      string insightPayload = request.Method == HttpMethod.Get
+                          ? """{"insight":{"id":42}}"""
+                          : """{"insight":{"id":42,"idea_id":null,"source_url":null}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(insightPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/insights", StringComparison.Ordinal))
+                  {
+                      string insightsPayload = request.Method == HttpMethod.Get
+                          ? """{"insights":[{"id":42}],"total_count":1,"pages":{}}"""
+                          : """{"insight":{"id":42}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(insightsPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  string payload = path.EndsWith("/article_redirects/8", StringComparison.Ordinal)
+                      ? """{"redirect":{"id":8}}"""
+                      : path.EndsWith("/help_center/contents", StringComparison.Ordinal)
+                          ? """{"items":[{"type":"collection","id":42,"name":"Guides","position":1}],"page":{}}"""
+                          : path.EndsWith("/collections/42/contents", StringComparison.Ordinal)
+                              ? """{"success":true}"""
+                              : path.EndsWith("/ticket_types", StringComparison.Ordinal)
+                                  ? """{"ticket_types":[{"id":7,"name":"Refund request"}]}"""
+                                  : path.EndsWith("/ticket_states", StringComparison.Ordinal)
+                                      ? """{"ticket_states":[{"id":3,"archived":true}]}"""
+                                      : path.EndsWith("/conversations/42/convert", StringComparison.Ordinal)
+                                          ? """{"ticket":{"id":7}}"""
+                                          : path.EndsWith("/tickets/search", StringComparison.Ordinal)
+                                              ? """{"tickets":[{"id":7}],"pages":{}}"""
+                                              : request.Method == HttpMethod.Post && path.EndsWith("/tickets", StringComparison.Ordinal)
+                                                  ? """{"ticket":{"id":7}}"""
+                                                  : path.EndsWith("/tickets/7", StringComparison.Ordinal)
+                                                      ? """{"ticket":{"id":7}}"""
+                                                      : path.EndsWith("/tickets", StringComparison.Ordinal)
+                                                          ? """{"tickets":[{"id":7}],"pages":{}}"""
+                                                          : """{"contact":{"id":42,"name":"Jane"}}""";
+                  return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                  {
+                      Content = new StringContent(payload, Encoding.UTF8, "application/json"),
                   });
+              }
           }
           CS
           export NUGET_PACKAGES="$consumer/packages"

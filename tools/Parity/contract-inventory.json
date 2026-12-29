@@ -650,6 +650,301 @@
       "name": "ecommerce.carts.delete",
       "verb": "DELETE",
       "path": "/ecommerce/stores/:store_id/customers/:customer_id/cart"
+    },
+    {
+      "name": "article_redirects.list",
+      "verb": "GET",
+      "path": "/article_redirects"
+    },
+    {
+      "name": "article_redirects.find",
+      "verb": "GET",
+      "path": "/article_redirects/:id"
+    },
+    {
+      "name": "article_redirects.create",
+      "verb": "POST",
+      "path": "/article_redirects"
+    },
+    {
+      "name": "article_redirects.update",
+      "verb": "PATCH",
+      "path": "/article_redirects/:id"
+    },
+    {
+      "name": "article_redirects.delete",
+      "verb": "DELETE",
+      "path": "/article_redirects/:id"
+    },
+    {
+      "name": "collections.contents",
+      "verb": "GET",
+      "path": "/collections/:collection_id/contents"
+    },
+    {
+      "name": "collections.update_contents",
+      "verb": "PATCH",
+      "path": "/collections/:collection_id/contents"
+    },
+    {
+      "name": "help_center.contents",
+      "verb": "GET",
+      "path": "/help_center/contents"
+    },
+    {
+      "name": "help_center.update_contents",
+      "verb": "PATCH",
+      "path": "/help_center/contents"
+    },
+    {
+      "name": "ticket_types.list",
+      "verb": "GET",
+      "path": "/ticket_types"
+    },
+    {
+      "name": "ticket_types.find",
+      "verb": "GET",
+      "path": "/ticket_types/:id"
+    },
+    {
+      "name": "ticket_states.list",
+      "verb": "GET",
+      "path": "/ticket_states"
+    },
+    {
+      "name": "tickets.list",
+      "verb": "GET",
+      "path": "/tickets"
+    },
+    {
+      "name": "tickets.find",
+      "verb": "GET",
+      "path": "/tickets/:id"
+    },
+    {
+      "name": "tickets.search",
+      "verb": "POST",
+      "path": "/tickets/search"
+    },
+    {
+      "name": "tickets.create",
+      "verb": "POST",
+      "path": "/tickets"
+    },
+    {
+      "name": "conversations.convert_to_ticket",
+      "verb": "POST",
+      "path": "/conversations/:conversation_id/convert"
+    },
+    {
+      "name": "tickets.update",
+      "verb": "PATCH",
+      "path": "/tickets/:id"
+    },
+    {
+      "name": "tickets.messages",
+      "verb": "GET",
+      "path": "/tickets/:ticket_id/messages"
+    },
+    {
+      "name": "tickets.add_note",
+      "verb": "POST",
+      "path": "/tickets/:ticket_id/messages"
+    },
+    {
+      "name": "tickets.assign",
+      "verb": "PATCH",
+      "path": "/tickets/:ticket_id/assign"
+    },
+    {
+      "name": "tickets.change_status",
+      "verb": "PATCH",
+      "path": "/tickets/:ticket_id/status"
+    },
+    {
+      "name": "tickets.link",
+      "verb": "POST",
+      "path": "/tickets/:ticket_id/link"
+    },
+    {
+      "name": "tickets.unlink",
+      "verb": "DELETE",
+      "path": "/tickets/:ticket_id/link"
+    },
+    {
+      "name": "tickets.share",
+      "verb": "POST",
+      "path": "/tickets/:ticket_id/share"
+    },
+    {
+      "name": "tickets.delete",
+      "verb": "DELETE",
+      "path": "/tickets/:id"
+    },
+    {
+      "name": "ideas.list",
+      "verb": "GET",
+      "path": "/ideas"
+    },
+    {
+      "name": "ideas.find",
+      "verb": "GET",
+      "path": "/ideas/:id"
+    },
+    {
+      "name": "ideas.create",
+      "verb": "POST",
+      "path": "/ideas"
+    },
+    {
+      "name": "ideas.update",
+      "verb": "PATCH",
+      "path": "/ideas/:id"
+    },
+    {
+      "name": "ideas.status_preview",
+      "verb": "POST",
+      "path": "/ideas/:id/status_preview"
+    },
+    {
+      "name": "ideas.change_status",
+      "verb": "POST",
+      "path": "/ideas/:id/change_status"
+    },
+    {
+      "name": "idea_issues.list",
+      "verb": "GET",
+      "path": "/ideas/:idea_id/issues"
+    },
+    {
+      "name": "idea_issues.search",
+      "verb": "POST",
+      "path": "/ideas/:idea_id/issues/search"
+    },
+    {
+      "name": "idea_issues.create",
+      "verb": "POST",
+      "path": "/ideas/:idea_id/issues"
+    },
+    {
+      "name": "idea_issues.update",
+      "verb": "PATCH",
+      "path": "/ideas/:idea_id/issues/:id"
+    },
+    {
+      "name": "idea_issues.refresh",
+      "verb": "POST",
+      "path": "/ideas/:idea_id/issues/:id/refresh"
+    },
+    {
+      "name": "idea_issues.status_event",
+      "verb": "POST",
+      "path": "/ideas/:idea_id/issues/:id/status"
+    },
+    {
+      "name": "idea_issues.unlink",
+      "verb": "DELETE",
+      "path": "/ideas/:idea_id/issues/:id"
+    },
+    {
+      "name": "insights.list",
+      "verb": "GET",
+      "path": "/insights"
+    },
+    {
+      "name": "insights.find",
+      "verb": "GET",
+      "path": "/insights/:id"
+    },
+    {
+      "name": "insights.create",
+      "verb": "POST",
+      "path": "/insights"
+    },
+    {
+      "name": "insights.update",
+      "verb": "PATCH",
+      "path": "/insights/:id"
+    },
+    {
+      "name": "insights.extract",
+      "verb": "POST",
+      "path": "/insights/extractions"
+    },
+    {
+      "name": "insights.extraction",
+      "verb": "GET",
+      "path": "/insights/extractions/:request_id"
+    },
+    {
+      "name": "boards.list",
+      "verb": "GET",
+      "path": "/boards"
+    },
+    {
+      "name": "boards.find",
+      "verb": "GET",
+      "path": "/boards/:id"
+    },
+    {
+      "name": "roadmap.list",
+      "verb": "GET",
+      "path": "/roadmap"
+    },
+    {
+      "name": "roadmap.find",
+      "verb": "GET",
+      "path": "/roadmap/:id"
+    },
+    {
+      "name": "posts.list",
+      "verb": "GET",
+      "path": "/posts"
+    },
+    {
+      "name": "posts.find",
+      "verb": "GET",
+      "path": "/posts/:id"
+    },
+    {
+      "name": "posts.create",
+      "verb": "POST",
+      "path": "/posts"
+    },
+    {
+      "name": "posts.update",
+      "verb": "PATCH",
+      "path": "/posts/:id"
+    },
+    {
+      "name": "posts.preview",
+      "verb": "POST",
+      "path": "/posts/:id/preview"
+    },
+    {
+      "name": "posts.publish",
+      "verb": "POST",
+      "path": "/posts/:id/publish"
+    },
+    {
+      "name": "posts.unpublish",
+      "verb": "POST",
+      "path": "/posts/:id/unpublish"
+    },
+    {
+      "name": "posts.status_preview",
+      "verb": "POST",
+      "path": "/posts/:id/status_preview"
+    },
+    {
+      "name": "posts.change_status",
+      "verb": "POST",
+      "path": "/posts/:id/change_status"
+    },
+    {
+      "name": "news_items.shipping_preview",
+      "verb": "POST",
+      "path": "/news_centers/:news_center_id/news_items/shipping_preview"
     }
   ],
   "cases": [
@@ -1094,6 +1389,124 @@
     "RES-307",
     "RES-308",
     "RES-309",
-    "RES-310"
+    "RES-310",
+    "RES-311",
+    "RES-312",
+    "RES-313",
+    "RES-314",
+    "RES-315",
+    "RES-316",
+    "RES-317",
+    "RES-318",
+    "RES-319",
+    "RES-320",
+    "RES-321",
+    "RES-322",
+    "RES-323",
+    "RES-324",
+    "RES-325",
+    "RES-326",
+    "RES-327",
+    "RES-328",
+    "RES-329",
+    "RES-330",
+    "RES-331",
+    "RES-332",
+    "RES-333",
+    "RES-334",
+    "RES-335",
+    "RES-336",
+    "RES-337",
+    "RES-338",
+    "RES-339",
+    "RES-340",
+    "RES-341",
+    "RES-342",
+    "RES-343",
+    "RES-344",
+    "RES-345",
+    "RES-346",
+    "RES-347",
+    "RES-348",
+    "RES-349",
+    "RES-350",
+    "RES-351",
+    "RES-352",
+    "RES-353",
+    "RES-354",
+    "RES-355",
+    "RES-356",
+    "RES-357",
+    "RES-358",
+    "RES-359",
+    "RES-360",
+    "RES-361",
+    "RES-362",
+    "RES-363",
+    "RES-364",
+    "RES-365",
+    "RES-366",
+    "RES-367",
+    "RES-368",
+    "RES-369",
+    "RES-370",
+    "RES-371",
+    "RES-372",
+    "RES-373",
+    "RES-374",
+    "RES-375",
+    "RES-376",
+    "RES-377",
+    "RES-378",
+    "RES-379",
+    "RES-380",
+    "RES-381",
+    "RES-382",
+    "RES-383",
+    "RES-384",
+    "RES-385",
+    "RES-386",
+    "RES-387",
+    "RES-388",
+    "RES-389",
+    "RES-390",
+    "RES-391",
+    "RES-392",
+    "RES-393",
+    "RES-394",
+    "RES-395",
+    "RES-396",
+    "RES-397",
+    "RES-398",
+    "RES-399",
+    "RES-400",
+    "RES-401",
+    "RES-402",
+    "RES-403",
+    "RES-404",
+    "RES-405",
+    "RES-406",
+    "RES-407",
+    "RES-408",
+    "RES-409",
+    "RES-410",
+    "RES-411",
+    "RES-412",
+    "RES-413",
+    "RES-414",
+    "RES-415",
+    "RES-416",
+    "RES-417",
+    "RES-418",
+    "RES-419",
+    "RES-420",
+    "RES-421",
+    "RES-422",
+    "RES-423",
+    "RES-424",
+    "RES-425",
+    "RES-426",
+    "RES-427",
+    "RES-428"
   ]
 }

@@ -1,6 +1,6 @@
 # Gist.Api
 
-The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles and collections, news, file uploads and ecommerce.
+The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, ideas, idea issues, insights, public feedback boards and roadmap, private feedback posts, news, file uploads and ecommerce.
 
 `Gist.Api` targets `net10.0`, uses `HttpClient`, `System.Text.Json` and async streams, and has no runtime package dependencies.
 
@@ -66,7 +66,7 @@ using var client = new GistClient(
 
 Invalid options (blank or malformed token, non-HTTP base URL or one with credentials, query or fragment, timeouts outside the ranges above, negative `MaxRetries`, missing `HttpClient` or options) throw `ArgumentException` before any request is sent.
 
-Each request sends `Authorization: Bearer <token>`, `Accept: application/json` and `User-Agent: gist-api-dotnet/<package version> dotnet/<runtime version>`. The SDK version is derived from assembly metadata without build suffix, so 1.0.0 sends `gist-api-dotnet/1.0.0 dotnet/<runtime version>`. `Content-Type: application/json` and a JSON body are sent only for JSON requests with a non-null body; bodyless GET and DELETE requests omit `Content-Type`, and `Conversations.UntagAsync` sends a JSON DELETE body. Tokens are never sent in query parameters.
+Each request sends `Authorization: Bearer <token>`, `Accept: application/json` and `User-Agent: gist-api-dotnet/<package version> dotnet/<runtime version>`. The SDK version is derived from assembly metadata without build suffix, so 1.1.0 sends `gist-api-dotnet/1.1.0 dotnet/<runtime version>`. `Content-Type: application/json` and a JSON body are sent only for JSON requests with a non-null body; bodyless GET and DELETE requests omit `Content-Type`, and `Conversations.UntagAsync` sends a JSON DELETE body. Tokens are never sent in query parameters.
 
 Positional IDs accept strings or integers, are required, and reject null, blank, `.` and `..` locally with `ArgumentException`. Parent IDs are validated before child IDs. Path segments are percent-encoded as one UTF-8 segment each: form-component encoding, then `+` becomes `%20` and every `.` becomes `%2E` (so `/` becomes `%2F`, `@` becomes `%40`, and so on). Query values use form encoding (space as `+`), and `null` query entries are omitted while `false` and `0` are preserved.
 
@@ -105,21 +105,36 @@ With `IHttpClientFactory`, configure the named client's handler and infinite `Ti
 
 ## Authentication
 
-Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). API keys work on every endpoint.
+Use an API key from the Gist dashboard: [Settings → API key](https://app.getgist.com/projects/_/settings/api-key). Full API keys cover these operations subject to endpoint-specific access checks, key state and expiry.
 
 OAuth access tokens work only on the resources an app's scopes cover; elsewhere the API returns `401` (`AuthenticationException`). The SDK does not perform OAuth authorization flows or token refresh; provide a ready access token.
 
 | Resource | OAuth token |
 | --- | --- |
 | `Contacts` (except `BatchStatusAsync`, `CompaniesAsync`, `AddCompanyAsync`, `RemoveCompanyAsync`) | Yes |
-| `Conversations` (including `SearchAsync`) | Yes |
+| `Conversations` (including `SearchAsync`; `ConvertToTicketAsync` also requires `write_tickets`) | Yes |
 | `Events.ListAsync` | Yes |
 | `Tags` | Yes |
 | `Teams`, `Teammates` | Yes |
+| `TicketTypes`, `TicketStates`, ticket reads (`ListAsync`, `FindAsync`, `SearchAsync`, `MessagesAsync`) | Yes (`read_tickets` scope) |
+| `Tickets.CreateAsync`, `Tickets.UpdateAsync`, `Tickets.AddNoteAsync`, `Tickets.AssignAsync`, `Tickets.ChangeStatusAsync`, `Tickets.LinkAsync`, `Tickets.UnlinkAsync`, `Tickets.ShareAsync`, `Tickets.DeleteAsync` | Yes (`write_tickets`; customer `CreateAsync` also requires `write_conversations`) |
+| `Ideas.ListAsync`, `Ideas.FindAsync` | Yes (`read_ideas` scope) |
+| `Ideas.CreateAsync`, `Ideas.UpdateAsync` | Yes (`write_ideas` scope) |
+| `Ideas.StatusPreviewAsync`, `Ideas.ChangeStatusAsync` | Yes (`publish_feedback` scope) |
+| `IdeaIssues.ListAsync`, `IdeaIssues.SearchAsync` | Yes (`read_ideas` scope) |
+| `IdeaIssues.CreateAsync`, `IdeaIssues.RefreshAsync`, `IdeaIssues.UnlinkAsync` | Yes (`write_ideas` scope; controlling links also require `publish_feedback` for refresh and unlink) |
+| `IdeaIssues.UpdateAsync` | Yes (`publish_feedback` scope) |
+| `IdeaIssues.StatusEventAsync` | Provider OAuth only: the linked provider application's Gist OAuth grant with `write_ideas` (controlling links also require `publish_feedback`; workspace keys and other OAuth applications get 403) |
+| `Insights.ListAsync`, `Insights.FindAsync` | Yes (`read_insights` scope; read-only API keys can read) |
+| `Insights.CreateAsync`, `Insights.UpdateAsync` | Yes (`write_insights` scope; full API keys only) |
+| `Insights.ExtractAsync`, `Insights.ExtractionAsync` | No: full workspace API key only (read-only keys get 403; OAuth tokens get 401) |
+| `Boards.ListAsync`, `Boards.FindAsync`, `Roadmap.ListAsync`, `Roadmap.FindAsync` | Yes (`read_ideas` scope; read-only API keys can read) |
+| `Posts.ListAsync`, `Posts.FindAsync`, `Posts.CreateAsync`, `Posts.UpdateAsync`, `Posts.PreviewAsync`, `Posts.PublishAsync`, `Posts.UnpublishAsync`, `Posts.StatusPreviewAsync`, `Posts.ChangeStatusAsync` | Yes (`publish_feedback` scope; read-only API keys get 403 even on GET) |
+| `NewsItems.ShippingPreviewAsync` | No: full workspace API key with publish access only (OAuth tokens get 401; read-only keys get 403) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
-| Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, assets, news centers, news items, ecommerce | No: API key only |
+| Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
-Read-only API keys allow GET requests and the allowlisted `Conversations.SearchAsync` (`POST /conversations/search`); any other POST, PATCH or DELETE call raises `PermissionException` (`403`).
+Read-only API keys allow ordinary GET requests plus the allowlisted `Conversations.SearchAsync` (`POST /conversations/search`), `Tickets.SearchAsync` (`POST /tickets/search`) and `IdeaIssues.SearchAsync` (`POST /ideas/{ideaId}/issues/search`); any other POST, PATCH or DELETE call raises `PermissionException` (`403`). Private `Posts` calls, including `ListAsync` and `FindAsync`, and `Insights.ExtractionAsync` reject read-only API keys with `PermissionException` (`403`) even on GET.
 
 The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return `429` (`RateLimitException`); the client retries them as described under [Retries](#retries).
 
@@ -643,6 +658,42 @@ JsonElement? updatedCollection = await client.Collections.UpdateAsync("getting-s
     },
 });
 JsonElement? deletedCollection = await client.Collections.DeleteAsync("getting-started"); // => {"message": ...}
+
+// Collection contents (read language, page and per_page)
+Page collectionContents = await client.Collections.ContentsAsync("42", new Dictionary<string, object?>
+{
+    ["language"] = "en",
+    ["page"] = 1,
+    ["per_page"] = 50,
+});
+JsonElement? orderedContents = await client.Collections.UpdateContentsAsync("42", new Dictionary<string, object?>
+{
+    ["order"] = new[] { "article_7", "collection_8" },
+});
+JsonElement? movedContents = await client.Collections.UpdateContentsAsync("42", new Dictionary<string, object?>
+{
+    ["move"] = new object?[]
+    {
+        "article_7",
+        new Dictionary<string, object?> { ["type"] = "collection", ["id"] = 8 },
+    },
+    ["position"] = 1,
+});
+JsonElement? removedContents = await client.Collections.UpdateContentsAsync("42", new Dictionary<string, object?>
+{
+    ["remove"] = new[] { "collection_8" },
+});
+
+// Help Center home contents
+Page homeContents = await client.HelpCenter.ContentsAsync(new Dictionary<string, object?> { ["language"] = "en" });
+JsonElement? homeOrdered = await client.HelpCenter.UpdateContentsAsync(new Dictionary<string, object?>
+{
+    ["order"] = new[] { "collection_42", "collection_57" },
+});
+JsonElement? homeRemoved = await client.HelpCenter.UpdateContentsAsync(new Dictionary<string, object?>
+{
+    ["remove"] = new[] { "collection_57" },
+});
 ```
 
 Until the API is fixed:
@@ -651,6 +702,704 @@ Until the API is fixed:
 - `Collections.UpdateAsync` currently returns HTTP 500 from the API (tracked in external-api issue #97); skip it in live runs until the API is fixed.
 
 Article and collection IDs are `slug_id` strings; `parent_id` and `secondary_ids` on articles and `parent_collection_id` on collections are collection IDs. Article translations require `title`, `html_text`, `author_id` and default to `status` `"draft"`; collection translations are locale maps with `name`, `description` and `icon`. `Articles.SearchAsync` uses `GET /articles/search`, filters with `language` (not `locale`), and returns only published articles. Deleting articles or collections returns the whole `{"message": ...}` body. Create/update validation failures sometimes arrive as HTTP 200 with `errors` and raise `UnprocessableEntityException` retaining status 200. Content resources are API key only.
+
+`Collections.ContentsAsync` and `HelpCenter.ContentsAsync` return an `items` page with `page` metadata and forward `language`, `page` and `per_page`; following page links preserves `language`. `Collections.UpdateContentsAsync` and `HelpCenter.UpdateContentsAsync` send only a JSON object with exactly one of `order`, `move` or `remove` and an optional positive `position` with `move`; entries are `article_N`/`collection_N` strings or `{type, id}` objects sent unchanged. Home and `remove` accept collections only, and invalid combinations (such as `position` without `move`, mixed actions, or articles on home) surface the API's flat 422 message as `UnprocessableEntityException`. Both update methods return the whole `{"success": ...}` body after requiring the `success` marker. Collection contents validate `collectionId` locally as a nonblank string other than `.` or `..`, or an integer; null, blank, `.`, `..` and other types raise `ArgumentException` before I/O, and the API validates that the collection slug ID is numeric. Read-only keys can read contents but updates raise `PermissionException` (403), and lost update responses are never retried.
+
+### Article redirects
+
+```csharp
+// List redirects (locale, q, page, per_page up to 100)
+Page redirects = await client.ArticleRedirects.ListAsync(new Dictionary<string, object?>
+{
+    ["locale"] = "en",
+    ["q"] = "100% old",
+    ["page"] = 1,
+    ["per_page"] = 25,
+});
+if (redirects.HasNextPage)
+{
+    Page? nextRedirects = await redirects.NextPageAsync();
+}
+
+// Find a rule by id
+JsonElement? redirect = await client.ArticleRedirects.FindAsync(8);
+
+// Create an article redirect (target_type: article, collection or help_center)
+JsonElement? createdRedirect = await client.ArticleRedirects.CreateAsync(new Dictionary<string, object?>
+{
+    ["from_url"] = "/article/42-old.md?ref=email",
+    ["locale"] = "en",
+    ["target_type"] = "article",
+    ["target_id"] = 71,
+    ["anchor"] = "#tags",
+});
+
+// Update only the destination; source fields are rejected by the API
+JsonElement? updatedRedirect = await client.ArticleRedirects.UpdateAsync(8, new Dictionary<string, object?>
+{
+    ["target_type"] = "collection",
+    ["target_id"] = 99,
+});
+
+// Delete returns the whole {"id":8,"deleted":true} result
+JsonElement? deletedRedirect = await client.ArticleRedirects.DeleteAsync(8);
+```
+
+`ArticleRedirects` operations require a workspace API key (OAuth tokens get 401). Read-only keys can list and find; writes raise `PermissionException` (403). `ListAsync` forwards `locale`, literal `q`, `page` and `per_page` and follows server page links unchanged. `CreateAsync` forwards `from_url`, `locale`, `target_type`, `target_id` and optional `anchor`; `UpdateAsync` replaces the destination and an omitted `anchor` clears it, while source edits return 422 `UnprocessableEntityException`. `FindAsync`, `UpdateAsync` and `DeleteAsync` reject invalid IDs before I/O. DELETE is bodyless and returns the whole body after requiring the `deleted` marker, so an HTTP 200 errors body raises `UnprocessableEntityException`. Lost write responses are never retried automatically.
+
+## Tickets
+
+```csharp
+// Ticket types are a single page; archived=true selects archived types only
+Page ticketTypes = await client.TicketTypes.ListAsync();
+Page archivedTicketTypes = await client.TicketTypes.ListAsync(
+    new Dictionary<string, object?> { ["archived"] = true });
+JsonElement? ticketType = await client.TicketTypes.FindAsync(7);
+JsonElement? archivedTicketType = await client.TicketTypes.FindAsync(
+    7,
+    new Dictionary<string, object?> { ["archived"] = true });
+
+// Ticket states include archived states and have no next page
+Page ticketStates = await client.TicketStates.ListAsync();
+
+// Tickets are paginated; filter by kind and page or cursor
+Page tickets = await client.Tickets.ListAsync(new Dictionary<string, object?>
+{
+    ["kind"] = "internal",
+    ["page"] = 1,
+    ["per_page"] = 50,
+    ["order_by"] = "updated_at",
+    ["order"] = "desc",
+});
+Page cursorTickets = await client.Tickets.ListAsync(new Dictionary<string, object?>
+{
+    ["kind"] = "internal",
+    ["order_by"] = "updated_at",
+    ["order"] = "asc",
+    ["starting_after"] = "WyJ1cGRhdGVkX2F0IiwiYXNjIiwxNzM1MDAwMDAwMDAwMDAwLDdd.1735000001000000",
+});
+JsonElement? ticket = await client.Tickets.FindAsync(7);
+
+// Search tickets with nested filter_query criteria and paging, sort and time filters
+Page searchedTickets = await client.Tickets.SearchAsync(
+    new object[]
+    {
+        new Dictionary<string, object?>
+        {
+            ["criteria"] = new object[]
+            {
+                new Dictionary<string, object?> { ["key"] = "kind", ["operator"] = "=", ["value"] = "internal" },
+                new Dictionary<string, object?> { ["key"] = "title", ["operator"] = "~", ["value"] = "refund" },
+            },
+        },
+    },
+    new Dictionary<string, object?>
+    {
+        ["per_page"] = 25,
+        ["order_by"] = "created_at",
+        ["order"] = "asc",
+        ["created_since"] = 1_735_000_000,
+        ["updated_since"] = 1_735_000_100,
+    });
+foreach (JsonElement searchedTicket in searchedTickets)
+{
+    Console.WriteLine(searchedTicket.GetProperty("id"));
+}
+Page? nextSearchedTickets = await searchedTickets.NextPageAsync();
+
+// Create a customer ticket with contact, message, actor and custom fields
+JsonElement? createdTicket = await client.Tickets.CreateAsync(new Dictionary<string, object?>
+{
+    ["ticket_type_id"] = 9,
+    ["ticket_state_id"] = 3,
+    ["company_id"] = 12,
+    ["title"] = "Refund",
+    ["description"] = "Charged twice",
+    ["fields"] = new Dictionary<string, object?> { ["14"] = "Size", ["15"] = true },
+    ["skip_notifications"] = false,
+    ["contact"] = new Dictionary<string, object?> { ["email"] = "ada@example.com" },
+    ["message"] = new Dictionary<string, object?>
+    {
+        ["body"] = "I was charged twice",
+        ["from"] = new Dictionary<string, object?> { ["type"] = "contact" },
+    },
+    ["teammate_id"] = 5,
+});
+
+// Create an internal ticket; omit team_assigned_id to inherit the type default,
+// or set it explicitly to null to keep no team
+JsonElement? internalTicket = await client.Tickets.CreateAsync(new Dictionary<string, object?>
+{
+    ["ticket_type_id"] = 10,
+    ["title"] = "Stock",
+    ["contact"] = new Dictionary<string, object?> { ["id"] = 42 },
+    ["conversation_id"] = 77,
+    ["team_assigned_id"] = null,
+    ["teammate_assigned_id"] = 5,
+    ["from"] = new Dictionary<string, object?> { ["type"] = "bot" },
+});
+
+// Convert a conversation to a ticket; a duplicate conversion raises ApiException
+// with status 409 and the existing ticket in Body
+JsonElement? convertedTicket = await client.Conversations.ConvertToTicketAsync(
+    42,
+    new Dictionary<string, object?>
+    {
+        ["ticket_type_id"] = 9,
+        ["title"] = "Charged twice",
+        ["skip_notifications"] = false,
+        ["teammate_id"] = 5,
+    });
+
+// Update ticket fields; false skip_notifications and nested custom fields are
+// preserved, and explicit null clears nullable values such as description
+JsonElement? updatedTicket = await client.Tickets.UpdateAsync(7, new Dictionary<string, object?>
+{
+    ["title"] = "Recount",
+    ["description"] = null,
+    ["fields"] = new Dictionary<string, object?> { ["14"] = "Billing", ["15"] = null, ["16"] = 3, ["17"] = false },
+    ["skip_notifications"] = false,
+    ["from"] = new Dictionary<string, object?> { ["type"] = "teammate", ["teammate_id"] = 5 },
+});
+
+// List private notes on an internal ticket; paging and cursor filters are forwarded
+Page ticketMessages = await client.Tickets.MessagesAsync(7, new Dictionary<string, object?>
+{
+    ["page"] = 2,
+    ["per_page"] = 50,
+    ["order_by"] = "created_at",
+    ["order"] = "desc",
+});
+Page? nextTicketMessages = await ticketMessages.NextPageAsync();
+
+// Add a private note with a teammate or bot actor; message_type must stay a note
+JsonElement? addedNote = await client.Tickets.AddNoteAsync(7, new Dictionary<string, object?>
+{
+    ["teammate_id"] = 5,
+    ["body"] = "Stock checked",
+    ["message_type"] = "note",
+});
+
+// Assign a teammate, assign a team, or clear both with an explicit null assignee_id
+JsonElement? assignedTicket = await client.Tickets.AssignAsync(7, new Dictionary<string, object?>
+{
+    ["assignee_id"] = 5,
+    ["from"] = new Dictionary<string, object?> { ["type"] = "bot" },
+});
+JsonElement? teamTicket = await client.Tickets.AssignAsync(7, new Dictionary<string, object?>
+{
+    ["assignee_id"] = 9,
+    ["assignee_type"] = "team",
+});
+JsonElement? unassignedTicket = await client.Tickets.AssignAsync(7, new Dictionary<string, object?>
+{
+    ["assignee_id"] = null,
+});
+
+// Close a ticket or snooze it until an explicit Unix timestamp
+JsonElement? closedTicket = await client.Tickets.ChangeStatusAsync(7, new Dictionary<string, object?>
+{
+    ["state"] = "closed",
+    ["from"] = new Dictionary<string, object?> { ["type"] = "bot" },
+});
+JsonElement? snoozedTicket = await client.Tickets.ChangeStatusAsync(7, new Dictionary<string, object?>
+{
+    ["state"] = "snoozed",
+    ["snooze_until"] = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds(),
+    ["email"] = "ada@example.com",
+});
+
+// Link an internal ticket to a conversation with conversation_id in the JSON body
+JsonElement? linkedTicket = await client.Tickets.LinkAsync(7, new Dictionary<string, object?>
+{
+    ["conversation_id"] = 42,
+    ["from"] = new Dictionary<string, object?> { ["type"] = "bot" },
+});
+
+// Share a different, already linked internal ticket; omit attributes to send {}
+JsonElement? sharedTicket = await client.Tickets.ShareAsync(8, new Dictionary<string, object?>
+{
+    ["teammate_id"] = 5,
+});
+
+// Unlink a conversation with conversation_id in the DELETE JSON body, never the query string
+JsonElement? unlinkedTicket = await client.Tickets.UnlinkAsync(7, new Dictionary<string, object?>
+{
+    ["conversation_id"] = 42,
+    ["teammate_id"] = 5,
+});
+
+// Delete another internal ticket; the deleted record returns on HTTP 200.
+// Omit attributes to send no body or Content-Type, or pass actor attributes as JSON.
+JsonElement? deletedTicket = await client.Tickets.DeleteAsync(9);
+JsonElement? deletedWithActor = await client.Tickets.DeleteAsync(10, new Dictionary<string, object?>
+{
+    ["from"] = new Dictionary<string, object?> { ["type"] = "bot" },
+});
+```
+
+These read operations require the `read_tickets` OAuth scope or an API key (full or read-only). `TicketTypes.ListAsync` and `TicketStates.ListAsync` return single-page `Page` results with empty `Pages` and no next link; `TicketTypes.ListAsync` and `TicketTypes.FindAsync` accept `archived` in the query map (`true` selects archived types only, omitted selects active types, and an archived type raises `NotFoundException` on find). `TicketStates.ListAsync` includes archived states. `TicketTypes.FindAsync` and `Tickets.FindAsync` validate IDs locally before I/O and unwrap the `ticket_type`/`ticket` envelope. `Tickets.ListAsync` forwards `kind`, `page`, `per_page`, `sort`/`order_by`, `order` and `starting_after` without local business validation, treats `{"tickets":{}}` as an empty `Page`, and follows server `pages.next` links unchanged. Ascending `updated_at` cursors carry an opaque `.bound` microseconds suffix that `NextPageAsync` and `AutoPagingAsync` preserve verbatim through filters to the empty final page.
+
+`Tickets.SearchAsync(filterQuery, query)` sends `POST /tickets/search`. The JSON body always contains `filter_query`; `null` becomes `[]`, and caller dictionaries and arrays are never mutated. Paging and time options (`page`, `per_page` up to 150, `order`, `order_by`/`sort`, `starting_after`, `created_since`, `updated_since` as Unix seconds) go in the query string, and invalid values are forwarded to the server without local business validation. `NextPageAsync` and `AutoPagingAsync` re-POST the exact original serialized filter body snapshot to each server `pages.next` link (including query filters and the opaque `.bound` cursor suffix), even after callers mutate nested filter inputs; they never switch to GET, do not prefetch, stop when `pages.next` repeats, and end iteration on an empty `{"tickets":{}}` object. POST search is not retried after a 503. Search is permitted for OAuth tokens with `read_tickets`, full API keys, and read-only API keys because `POST /tickets/search` is allowlisted. An unavailable ticket workspace or a foreign, missing or malformed ticket/ticket type returns `NotFoundException` (404); invalid `filter_query` or pagination returns `BadRequestException` (400), missing credentials return `AuthenticationException` (401), insufficient permission returns `PermissionException` (403), and HTTP 200 error bodies raise `UnprocessableEntityException` retaining status 200.
+
+`Tickets.CreateAsync(attributes)` sends `POST /tickets` and unwraps the `ticket` envelope returned with HTTP 201. Customer creation accepts `ticket_type_id`, `title`, `contact` (exactly one of `id`, `user_id` or `email`) and a `message` with `body` and a contact or teammate `from`; internal creation instead accepts `conversation_id`, `team_assigned_id` and `teammate_assigned_id`, where omitting `team_assigned_id` inherits the type default and explicit `null` keeps no team. Both accept actor fields (`teammate_id`, `email` or a bot/teammate `from`) and the shared write fields including custom `fields` and `skip_notifications`. `Conversations.ConvertToTicketAsync(conversationId, attributes)` validates `conversationId` locally before I/O, sends `POST /conversations/{conversationId}/convert` and unwraps the HTTP 201 `ticket`. A duplicate conversion returns HTTP 409 as plain `ApiException` whose `Body` retains the existing `ticket`; the SDK never converts again automatically. `Tickets.UpdateAsync(id, attributes)` validates `id` locally, sends `PATCH /tickets/{id}` and unwraps the HTTP 200 `ticket`. Attributes are copied and passed through without new client business validation; nested custom fields, explicit `null` versus omitted keys and `skip_notifications: false` are preserved, and caller dictionaries are not mutated. Update accepts `ticket_type_id` and shared fields and leaves rejection of `contact`, `message`, `conversation_id`, `team_assigned_id` and `teammate_assigned_id` to the API's 422 response. Ticket writes require OAuth `write_tickets` (customer `CreateAsync` and `ConvertToTicketAsync` also require `write_conversations`) or a full API key; read-only keys fail with `PermissionException` (403), unavailable workspaces with `NotFoundException` (404) and validation errors with `UnprocessableEntityException` (422). Writes are never retried after an uncertain delivery, read timeout, reset or 5xx, and cancellation is propagated without retry.
+
+`Tickets.MessagesAsync(ticketId, query)` validates `ticketId` locally, sends `GET /tickets/{ticketId}/messages` and returns a `messages` page with `pages` metadata; it forwards paging, sort and cursor filters (`page`, `per_page`, `order_by`/`sort`, `order`, `starting_after`) without local business validation and follows server `pages.next` links verbatim, preserving opaque `.bound` suffixes. `Tickets.AddNoteAsync(ticketId, attributes)` sends `POST /tickets/{ticketId}/messages` and unwraps the `message` envelope; the actor may be `teammate_id`, `email` or a bot/teammate `from`, and `message_type` stays caller-supplied so the API rejects a public `reply` with 422 `internal_ticket_notes_only` and the note never becomes a customer conversation message. `Tickets.AssignAsync(ticketId, attributes)` sends `PATCH /tickets/{ticketId}/assign` and unwraps the `ticket`, including team assignment via `assignee_type: "team"` and explicit `assignee_id: null` to clear both assignments. `Tickets.ChangeStatusAsync(ticketId, attributes)` sends `PATCH /tickets/{ticketId}/status` and unwraps the `ticket`, preserving `snooze_until` for snoozed states. All four validate `ticketId` locally before I/O, copy attributes without mutating caller dictionaries, and treat internal tickets only: a customer ticket returns HTTP 422 `use_conversation` as `UnprocessableEntityException` without any conversation request. `MessagesAsync` requires `read_tickets` or an API key (full or read-only); `AddNoteAsync`, `AssignAsync` and `ChangeStatusAsync` require `write_tickets` or a full API key and fail 403 for read-only keys. Unavailable workspaces and missing, foreign or deleted tickets return `NotFoundException` (404), invalid input returns `UnprocessableEntityException` (422), and missing credentials return `AuthenticationException` (401). GET messages retry transient 502/503/504 and post-connect read failures, all four retry 429 and pre-connection failures, and writes are never retried after an uncertain delivery, read timeout, reset or 5xx; cancellation is propagated without retry.
+
+`Tickets.LinkAsync(ticketId, attributes)` sends `POST /tickets/{ticketId}/link` and unwraps the HTTP 200 `ticket`; `attributes` carries `conversation_id` in the JSON body plus optional actor fields (`teammate_id`, `email` or a bot/teammate `from`), and the API rejects a conversation with a different contact with 422 `other_contact`. `Tickets.UnlinkAsync(ticketId, attributes)` sends `DELETE /tickets/{ticketId}/link` with `conversation_id` and optional actor fields in the JSON body and an `application/json` Content-Type, never in the query string; unlink returns the ticket with `linked_conversation_id` cleared, and a shared ticket returns 422 `shared`. `Tickets.ShareAsync(ticketId, attributes)` sends `POST /tickets/{ticketId}/share`, sending `{}` when attributes are omitted, and unwraps the `ticket` with `shared: true`; an already shared ticket returns 422 `already_shared`, and sharing requires a paid plan (403 `plan_required`). `Tickets.DeleteAsync(id, attributes)` sends `DELETE /tickets/{id}` and unwraps the HTTP 200 `ticket` containing the deleted record. When attributes are omitted or empty, the DELETE has no body and no Content-Type; passing actor attributes sends them as JSON. All four validate `ticketId`/`id` locally before I/O, copy attributes without mutating caller dictionaries, and perform no additional client business validation. They act on internal tickets only: a customer ticket returns 422 `use_conversation` as `UnprocessableEntityException`, unavailable or missing tickets return `NotFoundException` (404), invalid input returns `BadRequestException` (400) or `UnprocessableEntityException` (422), missing credentials return `AuthenticationException` (401), and read-only keys or missing `write_tickets` scope return `PermissionException` (403). OAuth tokens need `write_tickets`; full API keys work and read-only keys fail. All four retry 429 and pre-connection failures, and are never retried after an uncertain delivery, read timeout, reset or 5xx; cancellation is propagated without retry.
+
+## Ideas
+
+```csharp
+// List ideas with q and status filters; page links keep the filters
+Page ideas = await client.Ideas.ListAsync(new Dictionary<string, object?>
+{
+    ["q"] = "export report",
+    ["status"] = "open",
+    ["page"] = 1,
+    ["per_page"] = 20,
+});
+foreach (JsonElement idea in ideas)
+{
+    Console.WriteLine(idea.GetProperty("title"));
+}
+Page? nextIdeas = await ideas.NextPageAsync();
+
+// Find one idea by its idea ID (42); linked posts use separate post IDs
+JsonElement? foundIdea = await client.Ideas.FindAsync(42);
+
+// Create with flat title and optional description
+JsonElement? createdIdea = await client.Ideas.CreateAsync(new Dictionary<string, object?>
+{
+    ["title"] = "Export reports as CSV",
+    ["description"] = "Download the filtered report.",
+});
+
+// Update title or description; an explicit null clears the description,
+// while an omitted key preserves the existing description.
+JsonElement? clearedIdea = await client.Ideas.UpdateAsync(42, new Dictionary<string, object?>
+{
+    ["description"] = null,
+});
+JsonElement? retitledIdea = await client.Ideas.UpdateAsync(42, new Dictionary<string, object?>
+{
+    ["title"] = "Export filtered reports as CSV",
+});
+
+// Preview a status change. This makes one POST and does not write anything.
+JsonElement? preview = await client.Ideas.StatusPreviewAsync(42, new Dictionary<string, object?>
+{
+    ["status"] = "in_progress",
+    ["update_both"] = false,
+});
+// Show the proposed changes without printing the review token.
+foreach (JsonProperty field in preview!.Value.EnumerateObject())
+{
+    if (field.Name != "review")
+    {
+        Console.WriteLine($"{field.Name} = {field.Value}");
+    }
+}
+Console.Write("Apply this status change? [y/N] ");
+if (!string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+{
+    return;
+}
+
+string review = preview.Value.GetProperty("review").GetString()!;
+try
+{
+    JsonElement? changedIdea = await client.Ideas.ChangeStatusAsync(42, new Dictionary<string, object?>
+    {
+        ["status"] = "in_progress",
+        ["update_both"] = false,
+        ["review"] = review,
+    });
+    Console.WriteLine(changedIdea?.GetProperty("status"));
+}
+catch (ApiException error) when (error.Status == 409)
+{
+    Console.WriteLine($"Review no longer valid ({error.Code}); preview and ask again.");
+}
+```
+
+`Ideas.ListAsync` sends `GET /ideas` with optional `q`, `status`, `page` and `per_page` (default 50, maximum 60) filters and returns an `ideas` page with `total_count` and `pages`; `NextPageAsync` and `AutoPagingAsync` follow server links unchanged, retaining the filters, and end at a blank page. `Ideas.FindAsync(id)` sends `GET /ideas/{id}` and unwraps the `idea` envelope. `Ideas.CreateAsync(attributes)` sends flat `title` and optional `description` JSON to `POST /ideas` and unwraps the `idea`; `Ideas.UpdateAsync(id, attributes)` patches flat `title` and/or `description` at `PATCH /ideas/{id}` and unwraps the `idea`. Explicit `null` clears a description; an omitted description preserves it, and no `version` or status fields are injected. `Ideas.StatusPreviewAsync(id, attributes)` sends `status` and optional `update_both` (including explicit `false`) to `POST /ideas/{id}/status_preview`, unwraps the `preview` with `review`, `can_update_both`, `next_idea` and linked post details, and performs no write. `Ideas.ChangeStatusAsync(id, attributes)` posts `status`, optional `update_both` and the caller-supplied `review` from an approved preview to `POST /ideas/{id}/change_status` and unwraps the updated `idea`. The SDK never previews automatically, approves a change, refreshes or resubmits a stale review after a 409 conflict, or applies the linked post version. All four id methods validate `id` locally before I/O, and attribute dictionaries are copied without mutation. `ListAsync` and `FindAsync` accept OAuth `read_ideas`, full keys and read-only keys; `CreateAsync` and `UpdateAsync` need OAuth `write_ideas` or a full key; `StatusPreviewAsync` and `ChangeStatusAsync` need OAuth `publish_feedback` or a full key. Read-only keys fail writes with `PermissionException` (403); hidden or unavailable workspaces and foreign ideas return `NotFoundException` (404), invalid input returns `UnprocessableEntityException` (422), and stale or mismatched reviews return plain `ApiException` with status 409. `ListAsync` retries transient GET failures; all writes retry 429 and pre-connection failures, and are never retried after an uncertain delivery, read timeout, reset, 5xx or 409; cancellation is propagated without retry.
+
+### Idea issues
+
+```csharp
+// List linked issues and the provider/destination metadata for an idea.
+JsonElement? issueLinks = await client.IdeaIssues.ListAsync(42);
+
+// Search one configured external provider; read-only keys can make this POST.
+JsonElement? foundIssues = await client.IdeaIssues.SearchAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "app-27",
+    ["query"] = "Export report",
+});
+
+// The create calls below are alternatives, not a sequence. Pass only the
+// inputs the caller has approved; list results may supply destinations and
+// revisions, and request_id is always caller-owned.
+
+// Alternative: link an existing Linear issue (provider defaults to linear).
+JsonElement? linkedLinear = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["identifier"] = "ENG-7",
+});
+
+// Alternative: link an existing GitHub issue; github_revision is optional.
+JsonElement? linkedGitHub = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "github",
+    ["identifier"] = "#8",
+    ["github_revision"] = "gh-r1",
+});
+
+// Alternatives: Jira and external (app-N) links require explicit caller confirmation and the current revision.
+JsonElement? linkedJira = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "jira",
+    ["identifier"] = "ENG-7",
+    ["jira_revision"] = "jira-r1",
+    ["confirm"] = true,
+});
+JsonElement? linkedExternal = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "app-27",
+    ["provider_revision"] = "r1",
+    ["identifier"] = "stable-id",
+    ["confirm"] = true,
+});
+
+// Alternative: create a new Linear issue with an explicit request ID and confirmation.
+JsonElement? createdLinear = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["title"] = "Export reports",
+    ["request_id"] = "create-1",
+    ["confirm"] = true,
+    ["destination"] = "linear-destination-v1",
+    ["projects_developer_app_id"] = 9,
+});
+
+// Alternative: create a GitHub issue using the returned github_destination strings.
+if (issueLinks is JsonElement links &&
+    links.TryGetProperty("github_destination", out var githubDestination) &&
+    githubDestination.ValueKind == JsonValueKind.Object &&
+    githubDestination.TryGetProperty("repository", out var repository) &&
+    githubDestination.TryGetProperty("repository_id", out var repositoryId) &&
+    githubDestination.TryGetProperty("visibility", out var visibility) &&
+    repository.ValueKind == JsonValueKind.String &&
+    repositoryId.ValueKind == JsonValueKind.String &&
+    visibility.ValueKind == JsonValueKind.String)
+{
+    JsonElement? createdGitHub = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+    {
+        ["provider"] = "github",
+        ["title"] = "Export reports",
+        ["request_id"] = "gh-1",
+        ["confirm"] = true,
+        ["repository"] = repository.GetString(),
+        ["repository_id"] = repositoryId.GetString(),
+        ["visibility"] = visibility.GetString(),
+    });
+}
+
+// Alternative: create a Jira issue with scalar string/number fields.
+JsonElement? createdJira = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "jira",
+    ["title"] = "Export reports",
+    ["request_id"] = "jira-1",
+    ["confirm"] = true,
+    ["jira_revision"] = "jira-r1",
+    ["fields"] = new Dictionary<string, object?> { ["priority"] = "3", ["customfield_1"] = 2.5 },
+});
+
+// Alternative: create an external provider issue with the current provider revision.
+JsonElement? createdExternal = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "app-27",
+    ["provider_revision"] = "r1",
+    ["title"] = "Export reports",
+    ["request_id"] = "app-1",
+    ["confirm"] = true,
+});
+
+// Toggle sync with caller-owned sync and explicit confirmation.
+JsonElement? unsyncedIssue = await client.IdeaIssues.UpdateAsync(42, 7, new Dictionary<string, object?>
+{
+    ["sync"] = false,
+    ["confirm"] = true,
+});
+
+// Refresh a link from its provider; sends a bodyless POST with no attributes.
+JsonElement? refreshedIssue = await client.IdeaIssues.RefreshAsync(42, 7);
+
+// Status events use a separate client authenticated with the linked provider
+// application's Gist OAuth grant. For an explicit repeat, reuse the same
+// caller-owned delivery_id and timestamp unchanged.
+var statusEvent = new Dictionary<string, object?>
+{
+    ["delivery_id"] = Guid.NewGuid().ToString(),
+    ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+    ["external_id"] = "ext-7",
+    ["state_type"] = "completed",
+};
+using var providerClient = new GistClient(
+    Environment.GetEnvironmentVariable("GIST_PROVIDER_OAUTH_TOKEN")!);
+JsonElement? acceptedEvent = await providerClient.IdeaIssues.StatusEventAsync(42, 7, statusEvent);
+
+// Unlink with explicit confirmation in the DELETE JSON body, never the query string.
+JsonElement? unlinkedIssue = await client.IdeaIssues.UnlinkAsync(42, 7, new Dictionary<string, object?>
+{
+    ["confirm"] = true,
+});
+```
+
+`IdeaIssues.ListAsync(ideaId)` sends `GET /ideas/{ideaId}/issues`; `IdeaIssues.SearchAsync(ideaId, attributes)` sends `POST /ideas/{ideaId}/issues/search` with the caller's `provider` and `query` JSON; `IdeaIssues.CreateAsync(ideaId, attributes)` sends one `POST /ideas/{ideaId}/issues` that either links an existing issue or creates a new one. `IdeaIssues.UpdateAsync(ideaId, issueId, attributes)` sends `PATCH /ideas/{ideaId}/issues/{issueId}` with caller-owned `sync` and `confirm` attributes; `IdeaIssues.RefreshAsync(ideaId, issueId)` sends a bodyless `POST /ideas/{ideaId}/issues/{issueId}/refresh` with no attributes, no body and no `Content-Type`; `IdeaIssues.StatusEventAsync(ideaId, issueId, attributes)` sends `POST /ideas/{ideaId}/issues/{issueId}/status` with the caller's flat event object; and `IdeaIssues.UnlinkAsync(ideaId, issueId, attributes)` sends `DELETE /ideas/{ideaId}/issues/{issueId}` with its attributes as a JSON body and `Content-Type: application/json`, never in the query string. `ListAsync`, `SearchAsync`, `CreateAsync`, `UpdateAsync`, `RefreshAsync` and `UnlinkAsync` return the whole JSON body after requiring the `issues` marker; `StatusEventAsync` returns the whole JSON body after requiring the `accepted` marker. These operations never unwrap an envelope or return a `Page`, preserving `issues`, `accepted`, `providers`, `github_destination`, `jira_destination`, duplicate-delivery `accepted: true` and unknown keys without paging or link following. The create calls above are alternatives; the SDK forwards attributes without new business validation, defaults or automatic confirmations, so send provider, identifiers, explicit `confirm: true`, caller-owned `request_id`, destinations, revisions, Jira `fields`, update `sync`/`confirm`, and status event `delivery_id`, `timestamp`, `external_id` and `state_type` only when the caller has approved them. Omitted update, status-event and unlink attributes send `{}` as JSON; the SDK never infers `confirm: true`, generates a status event, refreshes `delivery_id` or `timestamp`, or generates a new event on a repeat. All seven validate `ideaId` locally before I/O; the four mutations also validate `issueId` locally after the parent and percent-encode both path segments once, and the attribute-taking methods copy attribute maps without mutating inputs. List and search accept OAuth `read_ideas`, full keys and read-only keys (search is an allowlisted POST); create, refresh and unlink require OAuth `write_ideas` or a full key; update requires OAuth `publish_feedback` or a full key; status_event requires a separate client authenticated with the linked provider application's Gist OAuth grant and `write_ideas`, so workspace keys and other OAuth applications return 403. Controlling links (`sync: true`) also require `publish_feedback` for refresh, status_event and unlink. Missing credentials return `AuthenticationException` (401), missing or hidden ideas, providers or links return `NotFoundException` (404) (missing idea issue links use message `Couldn't find Idea_issue`), permission failures and read-only writes return `PermissionException` (403), invalid input returns `UnprocessableEntityException` (422), stale destinations, revisions, connections, links or reused request IDs and link conflicts return plain `ApiException` with status 409 and field `issue`, and provider outages return `ServerException` (503). A 200 body with `errors` but no `issues` (or no `accepted` for `StatusEventAsync`) raises `UnprocessableEntityException`; a body containing the marker is returned whole even if `errors` is also present. `ListAsync` follows GET retry rules; search and the four mutations retry 429 and pre-connection failures, are never retried after an uncertain delivery, read timeout, reset or 5xx (a refresh 503 makes one POST), and propagate cancellation without retry.
+
+## Insights
+
+```csharp
+// List visible insights with optional q, origin, source_name, kind, idea_id,
+// from/to dates (YYYY-MM-DD) and paging (default per_page 50, maximum 60).
+Page insights = await client.Insights.ListAsync(new Dictionary<string, object?>
+{
+    ["origin"] = "external",
+    ["kind"] = "asked",
+    ["idea_id"] = 7,
+    ["from"] = "2026-01-01",
+    ["to"] = "2026-02-01",
+    ["page"] = 1,
+    ["per_page"] = 20,
+});
+foreach (JsonElement insight in insights)
+{
+    Console.WriteLine(insight.GetProperty("quote"));
+}
+Page? nextInsights = await insights.NextPageAsync();
+
+// Find one insight by its insight ID
+JsonElement? foundInsight = await client.Insights.FindAsync(42);
+
+// Capture external evidence (requires external insights enabled on the server).
+JsonElement? externalInsight = await client.Insights.CreateAsync(new Dictionary<string, object?>
+{
+    ["origin"] = "external",
+    ["kind"] = "asked",
+    ["quote"] = "Export all results",
+    ["said_at"] = "2026-12-01T09:00:00Z",
+    ["source_name"] = "Support call",
+    ["source_url"] = "https://example.org/cases/12",
+    ["external_id"] = "case-12",
+    ["idea_id"] = 7,
+    ["contact_id"] = 9,
+    ["request_id"] = "case-12",
+});
+
+// Capture exact evidence from a customer message in a Gist conversation.
+JsonElement? gistInsight = await client.Insights.CreateAsync(new Dictionary<string, object?>
+{
+    ["origin"] = "gist",
+    ["conversation_id"] = 42,
+    ["message_id"] = 7,
+    ["quote"] = "Export all results",
+    ["quote_start"] = 0,
+    ["quote_length"] = 18,
+    ["kind"] = "asked",
+    ["idea_id"] = 7,
+    ["request_id"] = "gist-1",
+});
+
+// Correct an insight; explicit null clears nullable links and attribution
+// while an omitted key preserves the current value.
+JsonElement? correctedInsight = await client.Insights.UpdateAsync(42, new Dictionary<string, object?>
+{
+    ["kind"] = "struggled",
+    ["quote"] = "Export selected rows",
+    ["source_url"] = null,
+});
+JsonElement? unlinkedInsight = await client.Insights.UpdateAsync(42, new Dictionary<string, object?>
+{
+    ["idea_id"] = null,
+    ["contact_id"] = null,
+});
+
+// Submit a confirmed transcript extraction; the caller owns request_id and
+// confirm, and the SDK never polls or retrieves the result automatically.
+JsonElement? extraction = await client.Insights.ExtractAsync(new Dictionary<string, object?>
+{
+    ["request_id"] = "interview-42",
+    ["confirm"] = true,
+    ["messages"] = new[]
+    {
+        new Dictionary<string, object?> { ["from"] = "teammate", ["text"] = "We export every Friday." },
+        new Dictionary<string, object?> { ["from"] = "customer", ["text"] = "Need a calendar for me@example.org" },
+        new Dictionary<string, object?> { ["from"] = "assistant", ["text"] = "I can share a sample." },
+    },
+});
+
+// Retrieve the extraction explicitly later with the same full workspace key.
+JsonElement? fetchedExtraction = await client.Insights.ExtractionAsync("interview-42");
+```
+
+`Insights.ListAsync(query)` sends `GET /insights` with optional `q`, `origin` (`gist` or `external`), `source_name`, `kind` (`asked` or `struggled`), `idea_id`, `from`/`to` (`YYYY-MM-DD`) and `page`/`per_page` (default 50, maximum 60) filters, and returns an `insights` page. `NextPageAsync` and `AutoPagingAsync` follow `pages.next` links lazily with the existing host confinement and loop protection, retaining filters; `total_count` stays on the wire outside `Page`. `Insights.FindAsync(id)` sends `GET /insights/{id}` and unwraps the `insight` envelope. `Insights.CreateAsync(attributes)` sends flat attributes to `POST /insights` and unwraps the `insight`; `Insights.UpdateAsync(id, attributes)` patches flat fields at `PATCH /insights/{id}` and unwraps the `insight`. External captures send `said_at` and nullable attribution; Gist captures send `conversation_id`, `message_id`, the exact normalized `quote` and integer `quote_start`/`quote_length` (zero offsets are preserved). `request_id` is caller-owned and never generated: the same key and payload replay the existing insight, while the same key with a different payload raises a plain `ApiException` with status `409`, code `not_unique`, field `request_id` and message `Request already used`. Update accepts flat fields only: Gist-origin insights allow `kind` and `idea_id`, while external-origin insights also allow `quote`, `said_at`, contact and source fields. Explicit `null` clears `idea_id` (both origins) and `contact_id`, `source_name`, `source_url` or `external_id` (external origin); an omitted key preserves the current value. All four id methods validate `id` locally before I/O, and attribute methods copy caller dictionaries without mutating inputs or adding business validation.
+
+`Insights.ExtractAsync(attributes)` sends `POST /insights/extractions` with the caller's flat attributes and unwraps the `extraction` envelope. The caller owns `request_id` (an opaque string matching the server's `[a-zA-Z0-9_-]{1,128}` rule), explicit `confirm: true` and the ordered `messages` array of `{from, text}` objects; the SDK forwards them without business validation, generating IDs, inferring confirmation, polling or automatically retrieving results. `Insights.ExtractionAsync(requestId)` sends `GET /insights/extractions/{requestId}` and unwraps the `extraction` object in any state (`queued`, `running`, `completed` or `failed`), preserving unknown server fields. It validates `requestId` locally as `request_id` (missing, blank, `.` and `..` reject before I/O) and percent-encodes the opaque ID once as one path segment. Results are stored per workspace and API key, so only the same full workspace key can retrieve a submission; another full key or a missing result gets `NotFoundException` (404) with message `Couldn't find Insight_extraction`. Each extraction expires one hour after creation or its last state replacement; after expiry, `ExtractionAsync` returns `NotFoundException` (404) and resubmitting the same `request_id` can queue new work. A conflicting payload for the same `request_id` raises plain `ApiException` with status `409`, code `not_unique`, field `request_id` and message `Request already used`; missing, false or omitted confirmation or `request_id` and other validation failures surface the API's `UnprocessableEntityException` (422). Both operations are full workspace API-key-only: read-only keys fail with `PermissionException` (403) and OAuth tokens get `AuthenticationException` (401). `ExtractAsync` retries 429 and pre-connection failures only and is never retried after an uncertain delivery, read timeout, reset or 5xx; `ExtractionAsync` follows GET retry rules. Transcript text and credentials never appear in client or resource `ToString()` output or error diagnostics.
+
+`Insights.ListAsync` and `Insights.FindAsync` require OAuth `read_insights` or a workspace API key (read-only keys can read). `Insights.CreateAsync` and `Insights.UpdateAsync` require OAuth `write_insights` or a full workspace API key (read-only keys fail with `PermissionException` 403). Missing or invalid credentials return `AuthenticationException` (401); missing scope or Feedback access denial returns `PermissionException` (403); unavailable or hidden workspaces, missing, foreign, hidden or dismissed records, hidden `idea_id` filters and disabled external capture return `NotFoundException` (404); validation failures return `UnprocessableEntityException` (422). HTTP 200 error bodies raise `UnprocessableEntityException` retaining status 200 for all six operations. `ListAsync`, `FindAsync` and `ExtractionAsync` follow GET retry rules; `CreateAsync`, `UpdateAsync` and `ExtractAsync` retry 429 and pre-connection failures only, and are never retried after an uncertain delivery, read timeout, reset or 5xx. Cancellation is propagated without retry.
+
+## Boards and roadmap
+
+```csharp
+// List public boards; only page and per_page are accepted by the server.
+Page boards = await client.Boards.ListAsync(new Dictionary<string, object?>
+{
+    ["page"] = 1,
+    ["per_page"] = 20,
+});
+foreach (JsonElement board in boards)
+{
+    Console.WriteLine(board.GetProperty("name"));
+}
+Page? nextBoards = await boards.NextPageAsync();
+
+// Find one public board by its board ID
+JsonElement? board3 = await client.Boards.FindAsync(3);
+
+// List live roadmap entries, optionally filtered by board and status.
+Page roadmap = await client.Roadmap.ListAsync(new Dictionary<string, object?>
+{
+    ["board_id"] = 3,
+    ["status"] = "planned",
+    ["page"] = 1,
+    ["per_page"] = 20,
+});
+Page? nextRoadmap = await roadmap.NextPageAsync();
+
+// Find one live roadmap post by its public post ID (not its idea ID).
+JsonElement? post7 = await client.Roadmap.FindAsync(7);
+```
+
+`Boards.ListAsync(query)` sends `GET /boards` with optional `page`/`per_page` (default 50, maximum 60) and returns a `boards` page; other filters such as `q` or `board_id` are forwarded without local business validation so the API can reject them with 422 `invalid_record`. `Boards.FindAsync(id)` sends `GET /boards/{id}` and unwraps the `board` envelope. `Roadmap.ListAsync(query)` sends `GET /roadmap` with optional `board_id`, `status` (`open`, `considering`, `planned`, `in_progress`, `shipped` or `not_planned`), `page` and `per_page`, preserving filters and unknown server fields; `Roadmap.FindAsync(postId)` sends `GET /roadmap/{postId}` and unwraps the live `post` envelope by public post ID. Roadmap posts have `id`, `title`, `body_html`, `board_id`, `status`, `votes` and `published_at`; draft, private, unpublished and out-of-window posts return `NotFoundException` (404) without any draft lookup or fallback. Both lists return `Page` results with `total_count` kept on the wire outside `Page`, and `NextPageAsync`/`AutoPagingAsync` follow `pages.next` lazily with host confinement, loop protection and cancellation. Both id methods validate `id`/`post_id` locally before I/O and percent-encode each path segment once; missing ids and `.`/`..` raise `ArgumentException` with no request.
+
+All four operations accept OAuth tokens with `read_ideas`, full workspace API keys and read-only API keys. Missing or invalid credentials return `AuthenticationException` (401); tokens without `read_ideas` and teammates without Feedback read permission return `PermissionException` (403); missing or unavailable boards, posts or Feedback portals return `NotFoundException` (404); malformed paging, unknown filters, malformed ids and other validation failures return `UnprocessableEntityException` (422). HTTP 200 error bodies lacking the marker raise `UnprocessableEntityException` retaining status 200. All four follow GET retry rules (transient 503/504/502 and post-connect failures, plus 429), and cancellation is propagated without retry.
+
+## Posts
+
+```csharp
+// List private posts, optionally filtered by state and idea ID.
+Page posts = await client.Posts.ListAsync(new Dictionary<string, object?>
+{
+    ["state"] = "draft",
+    ["idea_id"] = 42,
+    ["page"] = 1,
+    ["per_page"] = 20,
+});
+Page? nextPosts = await posts.NextPageAsync();
+
+// Find one private post by its post ID.
+JsonElement? privatePost7 = await client.Posts.FindAsync(7);
+
+// Create a draft post from a visible idea ID.
+JsonElement? createdDraft = await client.Posts.CreateAsync(new Dictionary<string, object?>
+{
+    ["idea_id"] = 42,
+});
+
+// Replace the full draft with its current version. Explicit null clears board and assignee.
+JsonElement? updatedDraft = await client.Posts.UpdateAsync(7, new Dictionary<string, object?>
+{
+    ["title"] = "Export filtered reports",
+    ["body_html"] = "<p>Download the selected rows.</p>",
+    ["board_id"] = null,
+    ["assignee_id"] = null,
+    ["version"] = 2,
+});
+
+// Preview version 2 and inspect the proposed publication before approving.
+JsonElement? publicationPreview = await client.Posts.PreviewAsync(7, new Dictionary<string, object?>
+{
+    ["version"] = 2,
+    ["status"] = "planned",
+});
+// Show the proposed publication without printing the review token.
+foreach (JsonProperty field in publicationPreview!.Value.EnumerateObject())
+{
+    if (field.Name != "review")
+    {
+        Console.WriteLine($"{field.Name} = {field.Value}");
+    }
+}
+Console.Write("Publish this version? [y/N] ");
+if (string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+{
+    try
+    {
+        JsonElement? published = await client.Posts.PublishAsync(7, new Dictionary<string, object?>
+        {
+            ["version"] = 2,
+            ["status"] = "planned",
+            ["review"] = publicationPreview.Value.GetProperty("review").GetString()!,
+        });
+        Console.WriteLine(published?.GetProperty("state"));
+    }
+    catch (ApiException error) when (error.Status == 409)
+    {
+        Console.WriteLine($"Review no longer valid ({error.Code}); preview and ask again.");
+    }
+}
+
+// Unpublish an explicitly versioned post (version only); confirm separately.
+Console.Write("Unpublish post 9 at version 4? [y/N] ");
+if (string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+{
+    JsonElement? unpublished = await client.Posts.UnpublishAsync(9, new Dictionary<string, object?>
+    {
+        ["version"] = 4,
+    });
+    Console.WriteLine(unpublished?.GetProperty("state"));
+}
+
+// Preview a status change with explicit update_both false, inspect it, then apply separately.
+JsonElement? statusPreview = await client.Posts.StatusPreviewAsync(8, new Dictionary<string, object?>
+{
+    ["version"] = 4,
+    ["status"] = "planned",
+    ["update_both"] = false,
+});
+foreach (JsonProperty field in statusPreview!.Value.EnumerateObject())
+{
+    if (field.Name != "review")
+    {
+        Console.WriteLine($"{field.Name} = {field.Value}");
+    }
+}
+Console.Write("Change this status? [y/N] ");
+if (string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+{
+    try
+    {
+        JsonElement? changedStatusPost = await client.Posts.ChangeStatusAsync(8, new Dictionary<string, object?>
+        {
+            ["version"] = 4,
+            ["status"] = "planned",
+            ["update_both"] = false,
+            ["review"] = statusPreview.Value.GetProperty("review").GetString()!,
+        });
+        Console.WriteLine(changedStatusPost?.GetProperty("status"));
+    }
+    catch (ApiException error) when (error.Status == 409)
+    {
+        Console.WriteLine($"Review no longer valid ({error.Code}); preview and ask again.");
+    }
+}
+```
+
+`Posts.ListAsync(query)` sends `GET /posts` with optional `state` (`draft`, `published` or `unpublished`), `idea_id`, `page` and `per_page` (default 50, maximum 60) and returns a `posts` page. `total_count` stays on the wire outside `Page`, and `NextPageAsync`/`AutoPagingAsync` follow `pages.next` lazily with host confinement, loop protection and cancellation; list filters are preserved on followed links. Other filters are forwarded without local business validation so the API can reject them, and malformed paging, invalid `state` and malformed `idea_id` surface `UnprocessableEntityException` (422 `invalid_record`); an unknown positive `idea_id` returns an empty page. `Posts.FindAsync(id)` sends `GET /posts/{id}` and unwraps the `post` envelope, preserving the private post `id`, `idea_id`, `state`, integer `version`, `status`, `draft` and `live` objects (each with `title`, `body_html`, `board_id` and `assignee_id`), `votes` and unknown server fields, for both draft and published states. `Posts.CreateAsync(attributes)` sends the caller's flat attributes to `POST /posts` with no query parameters and unwraps the `post` envelope; it forwards `idea_id` without local business validation, and a duplicate current post for the idea returns a plain `ApiException` with status 409, code `not_valid` and message `Feedback changed or already exists` and never becomes an update. `Posts.UpdateAsync(id, attributes)` sends the complete flat draft (`title`, `body_html`, `board_id`, `assignee_id` and integer `version`) to `PATCH /posts/{id}` and unwraps the updated `post`; explicit `null` values for `board_id` and `assignee_id` are preserved in the JSON body, attribute dictionaries are copied without mutation, and a stale or mismatched version returns plain `ApiException` status 409 code `not_valid` message `Feedback changed or already exists`. `Posts.PreviewAsync(id, attributes)` posts `version` and `status` to `POST /posts/{id}/preview`, performs no write and unwraps the `preview` with the draft snapshot, `status`, `idea_status`, audience, warning fields and caller-owned `review`. `Posts.PublishAsync(id, attributes)` posts the same `version` and `status` plus the caller-reviewed `review` to `POST /posts/{id}/publish` and unwraps the published `post`, with `live` copied from the reviewed draft and the version incremented; a stale or mismatched review or version returns plain `ApiException` status 409 code `not_valid` message `Feedback changed or already exists` and never publishes. `Posts.UnpublishAsync(id, attributes)` sends only `version` to `POST /posts/{id}/unpublish` and unwraps the `post` in state `unpublished` with its version incremented. `Posts.StatusPreviewAsync(id, attributes)` requires `version` and `status` plus optional strict boolean `update_both` (explicit `false` is preserved, and `true` requires a live post with sync disabled) and unwraps the `preview` with `review`, `next_post`, `state`, `can_update_both` and related fields. `Posts.ChangeStatusAsync(id, attributes)` posts the same `version`, `status` and `update_both` with the caller-approved `review` to `POST /posts/{id}/change_status` and unwraps the updated `post`; a stale review or version returns 409 without refreshing the preview. The client never infers approval, review, status, `update_both` or version, never chains preview to publish or `change_status`, and adds no follow-up request. `FindAsync`, `UpdateAsync`, `PreviewAsync`, `PublishAsync`, `UnpublishAsync`, `StatusPreviewAsync` and `ChangeStatusAsync` validate `id` locally before I/O, and every path segment is percent-encoded once.
+
+Every private post operation, including `ListAsync` and `FindAsync`, requires OAuth scope `publish_feedback` or a full workspace API key. Read-only API keys get `PermissionException` (403) even on GET, with message `Feedback access denied`; writes stopped by the read-only guard use message `This API key is read only`. OAuth tokens without `publish_feedback` also return `PermissionException` (403), and missing or invalid credentials return `AuthenticationException` (401). Missing, hidden or unavailable posts and Feedback portals return `NotFoundException` (404) with message `Couldn't find Post`, and other validation failures return `UnprocessableEntityException` (422 `invalid_record`). HTTP 200 error bodies lacking the marker raise `UnprocessableEntityException` retaining status 200. `ListAsync` and `FindAsync` follow GET retry rules, while `CreateAsync`, `UpdateAsync`, `PreviewAsync`, `PublishAsync`, `UnpublishAsync`, `StatusPreviewAsync` and `ChangeStatusAsync` retry 429 and pre-connection failures only and are never retried after an uncertain delivery, read timeout, reset or 5xx; cancellation is propagated without retry. Credentials never appear in client or resource string forms or error diagnostics.
 
 ## Assets
 
@@ -693,9 +1442,23 @@ JsonElement? updatedNewsItem = await client.NewsItems.UpdateAsync(1, 4, new Dict
     },
 });
 JsonElement? deletedNewsItem = await client.NewsItems.DeleteAsync(1, 4);
+
+// Preview shipping ordered ideas in a news center by its slug ID without publishing.
+// Inspect the ordered changes without printing the review token.
+JsonElement? shippingPreview = await client.NewsItems.ShippingPreviewAsync(3, new Dictionary<string, object?>
+{
+    ["idea_ids"] = new[] { 42, 57 },
+    ["ship_posts_on_publish"] = false,
+});
+foreach (JsonElement change in shippingPreview!.Value.GetProperty("changes").EnumerateArray())
+{
+    Console.WriteLine(change.GetProperty("topic_id"));
+}
 ```
 
 News centers are not paginated. News item status transitions are server-validated (`draft`, `live`, `paused`); deletes return the whole `{"message": ...}` body. News operations are API key only.
+
+`NewsItems.ShippingPreviewAsync(newsCenterId, attributes)` posts the news center slug ID and the caller's flat attributes to `POST /news_centers/{news_center_id}/news_items/shipping_preview` with no query parameters and no news item ID, and unwraps the `preview` with `review`, ordered `changes` (each with `topic_id`, `idea`, `next_idea`, `post`, `next_post`, `state`, `live_title`, `can_update_both`, `notification`, `stops_release`, `shared_release` and unknown server fields). `idea_ids` is an ordered array of 1–20 distinct positive IDs sent unchanged; `ship_posts_on_publish` is optional, explicit `false` is preserved and omission stays omitted. The client performs no business validation of IDs, duplicates, counts, booleans or visibility, so malformed input returns `UnprocessableEntityException` (422 `invalid_record`, message `Invalid News shipping parameters`). `shipping_review` is rejected locally with `ArgumentException` before I/O without mutating the caller's dictionary and is never sent; the API also rejects other extra keys. The preview performs no write, creates or publishes no news item and makes no follow-up request; the POST retries 429 and pre-connection failures only and is never retried after an uncertain delivery, read timeout, reset or 5xx. It requires a full workspace API key with publish access: OAuth tokens get 401 `AuthenticationException`, read-only keys get 403 `PermissionException` with message `This API key is read only`, and missing, hidden or foreign resources get 404 `NotFoundException`. The SDK never logs credentials or review tokens.
 
 ## Ecommerce
 
@@ -810,7 +1573,7 @@ Workspace safety: credentials are scoped to one workspace, and the client takes 
 
 ## Pagination
 
-List methods return a `Page`, which wraps the records from **one page**. A page holds a read-only snapshot of the records array and the pagination metadata from the response (`pages`, falling back to `page`, otherwise `{}`). Unpaginated endpoints (subscription types, teams, teammates, company properties, contact companies, pipelines, stages, news centers and ecommerce stores) still return a `Page` with empty `Pages` and `HasNextPage` false.
+List methods return a `Page`, which wraps the records from **one page**. A page holds a read-only snapshot of the records array and the pagination metadata from the response (`pages`, falling back to `page`, otherwise `{}`). Unpaginated endpoints (subscription types, teams, teammates, ticket types, ticket states, company properties, contact companies, pipelines, stages, news centers and ecommerce stores) still return a `Page` with empty `Pages` and `HasNextPage` false.
 
 A page supports ordinary iteration without network I/O, `Records`, `Count`, indexing (`page[0]`), `Pages`, `HasNextPage`, `NextPageAsync` and lazy `AutoPagingAsync`. It implements `IReadOnlyList<JsonElement>`.
 
@@ -889,14 +1652,14 @@ All SDK errors inherit from `GistException`. Invalid arguments raise `ArgumentEx
 | `ApiException` | any non-2xx | Base API error class; other statuses including 409, 413 and 3xx raise it directly. Exposes `Status`, `Headers` (lowercase keys), `Body`, `Errors` (only object entries from `errors`), `Code` and `Message`. |
 | `BadRequestException` | 400 | |
 | `AuthenticationException` | 401 | Invalid token, or an OAuth token on a resource it cannot access. |
-| `PermissionException` | 403 | Also raised when a read-only API key attempts a write other than `Conversations.SearchAsync`. |
+| `PermissionException` | 403 | Also raised when a read-only API key attempts a write other than the allowlisted search POSTs `Conversations.SearchAsync`, `Tickets.SearchAsync` and `IdeaIssues.SearchAsync`. |
 | `NotFoundException` | 404 | |
 | `UnprocessableEntityException` | 422, or 200 with `errors` | Also raised when the API answers HTTP 200 with an `errors` body instead of the expected record or list key (`Status` stays 200). |
 | `RateLimitException` | 429 | Adds nullable `Limit` (`long?`) and `ResetAt` (`DateTimeOffset?`) parsed from `X-RateLimit-Limit` and `X-RateLimit-Reset`; invalid or absent values yield `null`. |
 | `ServerException` | 5xx | |
 | `ConnectionException` | — | Timeouts, refused connections, DNS and TLS failures; the original exception is available as `InnerException` and its type and message are included in `Message`. |
 
-Some API failures come back as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record or list key and gets that instead, it raises `UnprocessableEntityException` whose message is the first error message in the body, or `The API returned errors with HTTP 200` when the body has none. The presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`Contacts.BatchStatusAsync`, `SubscriptionTypes.SubscribeAsync`, `SubscriptionTypes.UnsubscribeAsync`, `Forms.SubscribeAsync`, `Campaigns.SubscribeAsync`, `Campaigns.UnsubscribeAsync`) return such bodies unchanged. Whole-body marker operations (`TokenInfoAsync` expects `workspace_id`, `Contacts.BatchCreateAsync` expects `batch_id`, and deletes of articles, collections and news items expect `message`) raise the same `UnprocessableEntityException`.
+Some API failures come back as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record or list key and gets that instead, it raises `UnprocessableEntityException` whose message is the first error message in the body, or `The API returned errors with HTTP 200` when the body has none. The presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`Contacts.BatchStatusAsync`, `SubscriptionTypes.SubscribeAsync`, `SubscriptionTypes.UnsubscribeAsync`, `Forms.SubscribeAsync`, `Campaigns.SubscribeAsync`, `Campaigns.UnsubscribeAsync`) return such bodies unchanged. Whole-body marker operations (`TokenInfoAsync` expects `workspace_id`, `Contacts.BatchCreateAsync` expects `batch_id`, `Collections.UpdateContentsAsync` and `HelpCenter.UpdateContentsAsync` expect `success`, `ArticleRedirects.DeleteAsync` expects `deleted`, deletes of articles, collections and news items expect `message`, `IdeaIssues.ListAsync`, `IdeaIssues.SearchAsync`, `IdeaIssues.CreateAsync`, `IdeaIssues.UpdateAsync`, `IdeaIssues.RefreshAsync` and `IdeaIssues.UnlinkAsync` expect `issues`, and `IdeaIssues.StatusEventAsync` expects `accepted`) raise the same `UnprocessableEntityException`.
 
 Error messages use the first structured error's `code` and `message`, then the first usable string when there are no structured errors, then top-level `message`, top-level `error`, and finally `HTTP <status>` (or `The API returned errors with HTTP <status>` for HTTP 200 error bodies). Non-JSON error bodies preserve the raw body and fallback status message. An empty 2xx response returns `null` before list wrapping (an empty page for list methods); invalid nonempty JSON in a 2xx response raises plain `ApiException` with message `Invalid JSON in response (HTTP <status>)` and is not retried. Non-object 2xx JSON is returned unchanged or wraps as an empty page, never as a field error.
 
@@ -955,7 +1718,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (130 operations and 442 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (189 operations and 560 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 

@@ -233,7 +233,7 @@ public sealed class LoopbackTests
         Assert.Equal("Bearer tok-a", server.Requests[0].Headers["authorization"]);
         Assert.Equal("Bearer tok-b", server.Requests[1].Headers["authorization"]);
         Assert.Equal("application/json", server.Requests[0].Headers["accept"]);
-        Assert.Equal($"gist-api-dotnet/1.0.0 dotnet/{Environment.Version}", server.Requests[0].Headers["user-agent"]);
+        Assert.Equal($"gist-api-dotnet/1.1.0 dotnet/{Environment.Version}", server.Requests[0].Headers["user-agent"]);
         Assert.False(server.Requests[0].Headers.ContainsKey("content-type"));
     }
 }

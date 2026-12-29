@@ -100,7 +100,7 @@ public sealed class ClientTokenInfoTests
         RecordedRequest request = Assert.Single(handler.Requests);
         Assert.Equal("Bearer tok", request.Header("Authorization"));
         Assert.Equal("application/json", request.Header("Accept"));
-        Assert.Equal($"gist-api-dotnet/1.0.0 dotnet/{Environment.Version}", request.Header("User-Agent"));
+        Assert.Equal($"gist-api-dotnet/1.1.0 dotnet/{Environment.Version}", request.Header("User-Agent"));
         Assert.Null(request.Header("Content-Type"));
         Assert.Null(request.ContentHeader("Content-Type"));
     }
