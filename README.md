@@ -129,7 +129,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `Insights.CreateAsync`, `Insights.UpdateAsync` | Yes (`write_insights` scope; full API keys only) |
 | `Insights.ExtractAsync`, `Insights.ExtractionAsync` | No: full workspace API key only (read-only keys get 403; OAuth tokens get 401) |
 | `Boards.ListAsync`, `Boards.FindAsync`, `Roadmap.ListAsync`, `Roadmap.FindAsync` | Yes (`read_ideas` scope; read-only API keys can read) |
-| `Posts.ListAsync`, `Posts.FindAsync`, `Posts.CreateAsync`, `Posts.UpdateAsync` | Yes (`publish_feedback` scope; read-only API keys get 403 even on GET) |
+| `Posts.ListAsync`, `Posts.FindAsync`, `Posts.CreateAsync`, `Posts.UpdateAsync`, `Posts.PreviewAsync`, `Posts.PublishAsync`, `Posts.UnpublishAsync`, `Posts.StatusPreviewAsync`, `Posts.ChangeStatusAsync` | Yes (`publish_feedback` scope; read-only API keys get 403 even on GET) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
@@ -1316,11 +1316,89 @@ JsonElement? updatedDraft = await client.Posts.UpdateAsync(7, new Dictionary<str
     ["assignee_id"] = null,
     ["version"] = 2,
 });
+
+// Preview version 2 and inspect the proposed publication before approving.
+JsonElement? publicationPreview = await client.Posts.PreviewAsync(7, new Dictionary<string, object?>
+{
+    ["version"] = 2,
+    ["status"] = "planned",
+});
+// Show the proposed publication without printing the review token.
+foreach (JsonProperty field in publicationPreview!.Value.EnumerateObject())
+{
+    if (field.Name != "review")
+    {
+        Console.WriteLine($"{field.Name} = {field.Value}");
+    }
+}
+Console.Write("Publish this version? [y/N] ");
+if (string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+{
+    try
+    {
+        JsonElement? published = await client.Posts.PublishAsync(7, new Dictionary<string, object?>
+        {
+            ["version"] = 2,
+            ["status"] = "planned",
+            ["review"] = publicationPreview.Value.GetProperty("review").GetString()!,
+        });
+        Console.WriteLine(published?.GetProperty("state"));
+    }
+    catch (ApiException error) when (error.Status == 409)
+    {
+        Console.WriteLine($"Review no longer valid ({error.Code}); preview and ask again.");
+    }
+}
+
+// Unpublish an explicitly versioned post (version only); confirm separately.
+Console.Write("Unpublish post 9 at version 4? [y/N] ");
+if (string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+{
+    JsonElement? unpublished = await client.Posts.UnpublishAsync(9, new Dictionary<string, object?>
+    {
+        ["version"] = 4,
+    });
+    Console.WriteLine(unpublished?.GetProperty("state"));
+}
+
+// Preview a status change with explicit update_both false, inspect it, then apply separately.
+JsonElement? statusPreview = await client.Posts.StatusPreviewAsync(8, new Dictionary<string, object?>
+{
+    ["version"] = 4,
+    ["status"] = "planned",
+    ["update_both"] = false,
+});
+foreach (JsonProperty field in statusPreview!.Value.EnumerateObject())
+{
+    if (field.Name != "review")
+    {
+        Console.WriteLine($"{field.Name} = {field.Value}");
+    }
+}
+Console.Write("Change this status? [y/N] ");
+if (string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+{
+    try
+    {
+        JsonElement? changedStatusPost = await client.Posts.ChangeStatusAsync(8, new Dictionary<string, object?>
+        {
+            ["version"] = 4,
+            ["status"] = "planned",
+            ["update_both"] = false,
+            ["review"] = statusPreview.Value.GetProperty("review").GetString()!,
+        });
+        Console.WriteLine(changedStatusPost?.GetProperty("status"));
+    }
+    catch (ApiException error) when (error.Status == 409)
+    {
+        Console.WriteLine($"Review no longer valid ({error.Code}); preview and ask again.");
+    }
+}
 ```
 
-`Posts.ListAsync(query)` sends `GET /posts` with optional `state` (`draft`, `published` or `unpublished`), `idea_id`, `page` and `per_page` (default 50, maximum 60) and returns a `posts` page. `total_count` stays on the wire outside `Page`, and `NextPageAsync`/`AutoPagingAsync` follow `pages.next` lazily with host confinement, loop protection and cancellation; list filters are preserved on followed links. Other filters are forwarded without local business validation so the API can reject them, and malformed paging, invalid `state` and malformed `idea_id` surface `UnprocessableEntityException` (422 `invalid_record`); an unknown positive `idea_id` returns an empty page. `Posts.FindAsync(id)` sends `GET /posts/{id}` and unwraps the `post` envelope, preserving the private post `id`, `idea_id`, `state`, integer `version`, `status`, `draft` and `live` objects (each with `title`, `body_html`, `board_id` and `assignee_id`), `votes` and unknown server fields, for both draft and published states. `Posts.CreateAsync(attributes)` sends the caller's flat attributes to `POST /posts` with no query parameters and unwraps the `post` envelope; it forwards `idea_id` without local business validation, and a duplicate current post for the idea returns a plain `ApiException` with status 409, code `not_valid` and message `Feedback changed or already exists` and never becomes an update. `Posts.UpdateAsync(id, attributes)` sends the complete flat draft (`title`, `body_html`, `board_id`, `assignee_id` and integer `version`) to `PATCH /posts/{id}` and unwraps the updated `post`; explicit `null` values for `board_id` and `assignee_id` are preserved in the JSON body, attribute dictionaries are copied without mutation, and a stale or mismatched version returns plain `ApiException` status 409 code `not_valid` message `Feedback changed or already exists`. The client adds no publication, preview, unpublish or status follow-up request. `FindAsync` and `UpdateAsync` validate `id` locally before I/O, and every path segment is percent-encoded once.
+`Posts.ListAsync(query)` sends `GET /posts` with optional `state` (`draft`, `published` or `unpublished`), `idea_id`, `page` and `per_page` (default 50, maximum 60) and returns a `posts` page. `total_count` stays on the wire outside `Page`, and `NextPageAsync`/`AutoPagingAsync` follow `pages.next` lazily with host confinement, loop protection and cancellation; list filters are preserved on followed links. Other filters are forwarded without local business validation so the API can reject them, and malformed paging, invalid `state` and malformed `idea_id` surface `UnprocessableEntityException` (422 `invalid_record`); an unknown positive `idea_id` returns an empty page. `Posts.FindAsync(id)` sends `GET /posts/{id}` and unwraps the `post` envelope, preserving the private post `id`, `idea_id`, `state`, integer `version`, `status`, `draft` and `live` objects (each with `title`, `body_html`, `board_id` and `assignee_id`), `votes` and unknown server fields, for both draft and published states. `Posts.CreateAsync(attributes)` sends the caller's flat attributes to `POST /posts` with no query parameters and unwraps the `post` envelope; it forwards `idea_id` without local business validation, and a duplicate current post for the idea returns a plain `ApiException` with status 409, code `not_valid` and message `Feedback changed or already exists` and never becomes an update. `Posts.UpdateAsync(id, attributes)` sends the complete flat draft (`title`, `body_html`, `board_id`, `assignee_id` and integer `version`) to `PATCH /posts/{id}` and unwraps the updated `post`; explicit `null` values for `board_id` and `assignee_id` are preserved in the JSON body, attribute dictionaries are copied without mutation, and a stale or mismatched version returns plain `ApiException` status 409 code `not_valid` message `Feedback changed or already exists`. `Posts.PreviewAsync(id, attributes)` posts `version` and `status` to `POST /posts/{id}/preview`, performs no write and unwraps the `preview` with the draft snapshot, `status`, `idea_status`, audience, warning fields and caller-owned `review`. `Posts.PublishAsync(id, attributes)` posts the same `version` and `status` plus the caller-reviewed `review` to `POST /posts/{id}/publish` and unwraps the published `post`, with `live` copied from the reviewed draft and the version incremented; a stale or mismatched review or version returns plain `ApiException` status 409 code `not_valid` message `Feedback changed or already exists` and never publishes. `Posts.UnpublishAsync(id, attributes)` sends only `version` to `POST /posts/{id}/unpublish` and unwraps the `post` in state `unpublished` with its version incremented. `Posts.StatusPreviewAsync(id, attributes)` requires `version` and `status` plus optional strict boolean `update_both` (explicit `false` is preserved, and `true` requires a live post with sync disabled) and unwraps the `preview` with `review`, `next_post`, `state`, `can_update_both` and related fields. `Posts.ChangeStatusAsync(id, attributes)` posts the same `version`, `status` and `update_both` with the caller-approved `review` to `POST /posts/{id}/change_status` and unwraps the updated `post`; a stale review or version returns 409 without refreshing the preview. The client never infers approval, review, status, `update_both` or version, never chains preview to publish or `change_status`, and adds no follow-up request. `FindAsync`, `UpdateAsync`, `PreviewAsync`, `PublishAsync`, `UnpublishAsync`, `StatusPreviewAsync` and `ChangeStatusAsync` validate `id` locally before I/O, and every path segment is percent-encoded once.
 
-Every private post operation, including `ListAsync` and `FindAsync`, requires OAuth scope `publish_feedback` or a full workspace API key. Read-only API keys get `PermissionException` (403) even on GET, with message `Feedback access denied`; writes stopped by the read-only guard use message `This API key is read only`. OAuth tokens without `publish_feedback` also return `PermissionException` (403), and missing or invalid credentials return `AuthenticationException` (401). Missing, hidden or unavailable posts and Feedback portals return `NotFoundException` (404) with message `Couldn't find Post`, and other validation failures return `UnprocessableEntityException` (422 `invalid_record`). HTTP 200 error bodies lacking the marker raise `UnprocessableEntityException` retaining status 200. `ListAsync` and `FindAsync` follow GET retry rules, while `CreateAsync` and `UpdateAsync` retry 429 and pre-connection failures only and are never retried after an uncertain delivery, read timeout, reset or 5xx; cancellation is propagated without retry. Credentials never appear in client or resource string forms or error diagnostics.
+Every private post operation, including `ListAsync` and `FindAsync`, requires OAuth scope `publish_feedback` or a full workspace API key. Read-only API keys get `PermissionException` (403) even on GET, with message `Feedback access denied`; writes stopped by the read-only guard use message `This API key is read only`. OAuth tokens without `publish_feedback` also return `PermissionException` (403), and missing or invalid credentials return `AuthenticationException` (401). Missing, hidden or unavailable posts and Feedback portals return `NotFoundException` (404) with message `Couldn't find Post`, and other validation failures return `UnprocessableEntityException` (422 `invalid_record`). HTTP 200 error bodies lacking the marker raise `UnprocessableEntityException` retaining status 200. `ListAsync` and `FindAsync` follow GET retry rules, while `CreateAsync`, `UpdateAsync`, `PreviewAsync`, `PublishAsync`, `UnpublishAsync`, `StatusPreviewAsync` and `ChangeStatusAsync` retry 429 and pre-connection failures only and are never retried after an uncertain delivery, read timeout, reset or 5xx; cancellation is propagated without retry. Credentials never appear in client or resource string forms or error diagnostics.
 
 ## Assets
 
@@ -1625,7 +1703,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (183 operations and 548 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (188 operations and 558 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 

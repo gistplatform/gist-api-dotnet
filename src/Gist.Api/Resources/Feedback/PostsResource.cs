@@ -48,4 +48,74 @@ public sealed class PostsResource
             envelope: "post",
             cancellationToken: cancellationToken);
     }
+
+    /// <summary>Previews publication of a versioned status and unwraps the preview envelope.</summary>
+    public Task<JsonElement?> PreviewAsync(
+        object? id,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath("posts", GistClient.RequireId(id), "preview");
+        return _client.PostAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "preview",
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Publishes the caller-reviewed version and unwraps the post envelope.</summary>
+    public Task<JsonElement?> PublishAsync(
+        object? id,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath("posts", GistClient.RequireId(id), "publish");
+        return _client.PostAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "post",
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Unpublishes an explicitly versioned post and unwraps the post envelope.</summary>
+    public Task<JsonElement?> UnpublishAsync(
+        object? id,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath("posts", GistClient.RequireId(id), "unpublish");
+        return _client.PostAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "post",
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Previews a versioned status change and unwraps the preview envelope.</summary>
+    public Task<JsonElement?> StatusPreviewAsync(
+        object? id,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath("posts", GistClient.RequireId(id), "status_preview");
+        return _client.PostAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "preview",
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Applies the caller-reviewed status change and unwraps the post envelope.</summary>
+    public Task<JsonElement?> ChangeStatusAsync(
+        object? id,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath("posts", GistClient.RequireId(id), "change_status");
+        return _client.PostAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "post",
+            cancellationToken: cancellationToken);
+    }
 }

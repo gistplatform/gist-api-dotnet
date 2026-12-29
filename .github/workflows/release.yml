@@ -727,6 +727,69 @@ jobs:
               throw new InvalidOperationException("Unexpected posts update result");
           }
 
+          JsonElement? publicationPreview = await client.Posts.PreviewAsync(7, new Dictionary<string, object?>
+          {
+              ["version"] = 2,
+              ["status"] = "planned",
+          });
+          if (publicationPreview is not JsonElement publicationPreviewBody
+              || publicationPreviewBody.GetProperty("status").GetString() != "planned"
+              || publicationPreviewBody.GetProperty("review").GetString() != "post-review-token-7")
+          {
+              throw new InvalidOperationException("Unexpected posts preview result");
+          }
+
+          JsonElement? publishedPost = await client.Posts.PublishAsync(7, new Dictionary<string, object?>
+          {
+              ["version"] = 2,
+              ["status"] = "planned",
+              ["review"] = publicationPreviewBody.GetProperty("review").GetString(),
+          });
+          if (publishedPost is not JsonElement publishedPostBody
+              || publishedPostBody.GetProperty("state").GetString() != "published"
+              || publishedPostBody.GetProperty("version").GetInt32() != 3)
+          {
+              throw new InvalidOperationException("Unexpected posts publish result");
+          }
+
+          JsonElement? postStatusPreview = await client.Posts.StatusPreviewAsync(8, new Dictionary<string, object?>
+          {
+              ["version"] = 4,
+              ["status"] = "planned",
+              ["update_both"] = false,
+          });
+          if (postStatusPreview is not JsonElement postStatusPreviewBody
+              || postStatusPreviewBody.GetProperty("next_post").GetString() != "planned"
+              || postStatusPreviewBody.GetProperty("review").GetString() != "status-review-token-8")
+          {
+              throw new InvalidOperationException("Unexpected posts status preview result");
+          }
+
+          JsonElement? changedStatusPost = await client.Posts.ChangeStatusAsync(8, new Dictionary<string, object?>
+          {
+              ["version"] = 4,
+              ["status"] = "planned",
+              ["update_both"] = false,
+              ["review"] = postStatusPreviewBody.GetProperty("review").GetString(),
+          });
+          if (changedStatusPost is not JsonElement changedStatusPostBody
+              || changedStatusPostBody.GetProperty("status").GetString() != "planned"
+              || changedStatusPostBody.GetProperty("version").GetInt32() != 5)
+          {
+              throw new InvalidOperationException("Unexpected posts status change result");
+          }
+
+          JsonElement? unpublishedPost = await client.Posts.UnpublishAsync(9, new Dictionary<string, object?>
+          {
+              ["version"] = 4,
+          });
+          if (unpublishedPost is not JsonElement unpublishedPostBody
+              || unpublishedPostBody.GetProperty("state").GetString() != "unpublished"
+              || unpublishedPostBody.GetProperty("version").GetInt32() != 5)
+          {
+              throw new InvalidOperationException("Unexpected posts unpublish result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -896,6 +959,61 @@ jobs:
                       {
                           Content = new StringContent(
                               """{"roadmap":[{"id":7,"title":"Export filtered reports"}],"total_count":1,"pages":{}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/7/preview", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"preview":{"post":{"id":7},"status":"planned","review":"post-review-token-7"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/7/publish", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"post":{"id":7,"state":"published","version":3}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/8/status_preview", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"preview":{"next_post":"planned","review":"status-review-token-8"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/8/change_status", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"post":{"id":8,"status":"planned","version":5}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/9/unpublish", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"post":{"id":9,"state":"unpublished","version":5}}""",
                               Encoding.UTF8,
                               "application/json"),
                       });

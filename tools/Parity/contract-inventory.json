@@ -915,6 +915,31 @@
       "name": "posts.update",
       "verb": "PATCH",
       "path": "/posts/:id"
+    },
+    {
+      "name": "posts.preview",
+      "verb": "POST",
+      "path": "/posts/:id/preview"
+    },
+    {
+      "name": "posts.publish",
+      "verb": "POST",
+      "path": "/posts/:id/publish"
+    },
+    {
+      "name": "posts.unpublish",
+      "verb": "POST",
+      "path": "/posts/:id/unpublish"
+    },
+    {
+      "name": "posts.status_preview",
+      "verb": "POST",
+      "path": "/posts/:id/status_preview"
+    },
+    {
+      "name": "posts.change_status",
+      "verb": "POST",
+      "path": "/posts/:id/change_status"
     }
   ],
   "cases": [
@@ -1465,6 +1490,16 @@
     "RES-413",
     "RES-414",
     "RES-415",
-    "RES-416"
+    "RES-416",
+    "RES-417",
+    "RES-418",
+    "RES-419",
+    "RES-420",
+    "RES-421",
+    "RES-422",
+    "RES-423",
+    "RES-424",
+    "RES-425",
+    "RES-426"
   ]
 }
