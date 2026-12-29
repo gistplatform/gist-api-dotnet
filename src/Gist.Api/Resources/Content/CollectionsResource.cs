@@ -55,4 +55,34 @@ public sealed class CollectionsResource
         string path = GistClient.BuildPath("collections", GistClient.RequireId(id));
         return _client.DeleteAsync(path, expect: "message", cancellationToken: cancellationToken);
     }
+
+    /// <summary>Lists items in a collection.</summary>
+    public Task<Page> ContentsAsync(
+        object? collectionId,
+        IReadOnlyDictionary<string, object?>? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = ContentsPath(collectionId);
+        return _client.GetPageAsync(path, query, "items", cancellationToken);
+    }
+
+    /// <summary>Reorders, moves or removes items in a collection.</summary>
+    public Task<JsonElement?> UpdateContentsAsync(
+        object? collectionId,
+        IReadOnlyDictionary<string, object?> attributes,
+        CancellationToken cancellationToken = default)
+    {
+        string path = ContentsPath(collectionId);
+        return _client.PatchAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            expect: "success",
+            cancellationToken: cancellationToken);
+    }
+
+    private static string ContentsPath(object? collectionId)
+        => GistClient.BuildPath(
+            "collections",
+            GistClient.RequireId(collectionId, "collection_id"),
+            "contents");
 }

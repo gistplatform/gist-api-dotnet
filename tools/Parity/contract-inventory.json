@@ -675,6 +675,26 @@
       "name": "article_redirects.delete",
       "verb": "DELETE",
       "path": "/article_redirects/:id"
+    },
+    {
+      "name": "collections.contents",
+      "verb": "GET",
+      "path": "/collections/:collection_id/contents"
+    },
+    {
+      "name": "collections.update_contents",
+      "verb": "PATCH",
+      "path": "/collections/:collection_id/contents"
+    },
+    {
+      "name": "help_center.contents",
+      "verb": "GET",
+      "path": "/help_center/contents"
+    },
+    {
+      "name": "help_center.update_contents",
+      "verb": "PATCH",
+      "path": "/help_center/contents"
     }
   ],
   "cases": [
@@ -1129,6 +1149,14 @@
     "RES-317",
     "RES-318",
     "RES-319",
-    "RES-320"
+    "RES-320",
+    "RES-321",
+    "RES-322",
+    "RES-323",
+    "RES-324",
+    "RES-325",
+    "RES-326",
+    "RES-327",
+    "RES-328"
   ]
 }

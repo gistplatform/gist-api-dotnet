@@ -340,15 +340,34 @@ jobs:
               throw new InvalidOperationException("Unexpected redirect result");
           }
 
+          Page homeContents = await client.HelpCenter.ContentsAsync();
+          if (homeContents.Count != 1 || homeContents[0].GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected contents result");
+          }
+
+          JsonElement? updatedContents = await client.Collections.UpdateContentsAsync(
+              "42",
+              new Dictionary<string, object?> { ["order"] = new[] { "collection_42" } });
+          if (updatedContents is not JsonElement contentsBody || !contentsBody.GetProperty("success").GetBoolean())
+          {
+              throw new InvalidOperationException("Unexpected contents update result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
           {
               protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
               {
-                  string payload = request.RequestUri!.AbsolutePath.EndsWith("/article_redirects/8", StringComparison.Ordinal)
+                  string path = request.RequestUri!.AbsolutePath;
+                  string payload = path.EndsWith("/article_redirects/8", StringComparison.Ordinal)
                       ? """{"redirect":{"id":8}}"""
-                      : """{"contact":{"id":42,"name":"Jane"}}""";
+                      : path.EndsWith("/help_center/contents", StringComparison.Ordinal)
+                          ? """{"items":[{"type":"collection","id":42,"name":"Guides","position":1}],"page":{}}"""
+                          : path.EndsWith("/collections/42/contents", StringComparison.Ordinal)
+                              ? """{"success":true}"""
+                              : """{"contact":{"id":42,"name":"Jane"}}""";
                   return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                   {
                       Content = new StringContent(payload, Encoding.UTF8, "application/json"),

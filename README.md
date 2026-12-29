@@ -1,6 +1,6 @@
 # Gist.Api
 
-The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections and article redirects, news, file uploads and ecommerce.
+The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents and article redirects, news, file uploads and ecommerce.
 
 `Gist.Api` targets `net10.0`, uses `HttpClient`, `System.Text.Json` and async streams, and has no runtime package dependencies.
 
@@ -117,7 +117,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `Tags` | Yes |
 | `Teams`, `Teammates` | Yes |
 | `client.TokenInfoAsync` | Yes, with any valid token |
-| Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, article redirects, assets, news centers, news items, ecommerce | No: API key only |
+| Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
 Read-only API keys allow GET requests and the allowlisted `Conversations.SearchAsync` (`POST /conversations/search`); any other POST, PATCH or DELETE call raises `PermissionException` (`403`).
 
@@ -643,6 +643,42 @@ JsonElement? updatedCollection = await client.Collections.UpdateAsync("getting-s
     },
 });
 JsonElement? deletedCollection = await client.Collections.DeleteAsync("getting-started"); // => {"message": ...}
+
+// Collection contents (read language, page and per_page)
+Page collectionContents = await client.Collections.ContentsAsync("42", new Dictionary<string, object?>
+{
+    ["language"] = "en",
+    ["page"] = 1,
+    ["per_page"] = 50,
+});
+JsonElement? orderedContents = await client.Collections.UpdateContentsAsync("42", new Dictionary<string, object?>
+{
+    ["order"] = new[] { "article_7", "collection_8" },
+});
+JsonElement? movedContents = await client.Collections.UpdateContentsAsync("42", new Dictionary<string, object?>
+{
+    ["move"] = new object?[]
+    {
+        "article_7",
+        new Dictionary<string, object?> { ["type"] = "collection", ["id"] = 8 },
+    },
+    ["position"] = 1,
+});
+JsonElement? removedContents = await client.Collections.UpdateContentsAsync("42", new Dictionary<string, object?>
+{
+    ["remove"] = new[] { "collection_8" },
+});
+
+// Help Center home contents
+Page homeContents = await client.HelpCenter.ContentsAsync(new Dictionary<string, object?> { ["language"] = "en" });
+JsonElement? homeOrdered = await client.HelpCenter.UpdateContentsAsync(new Dictionary<string, object?>
+{
+    ["order"] = new[] { "collection_42", "collection_57" },
+});
+JsonElement? homeRemoved = await client.HelpCenter.UpdateContentsAsync(new Dictionary<string, object?>
+{
+    ["remove"] = new[] { "collection_57" },
+});
 ```
 
 Until the API is fixed:
@@ -651,6 +687,8 @@ Until the API is fixed:
 - `Collections.UpdateAsync` currently returns HTTP 500 from the API (tracked in external-api issue #97); skip it in live runs until the API is fixed.
 
 Article and collection IDs are `slug_id` strings; `parent_id` and `secondary_ids` on articles and `parent_collection_id` on collections are collection IDs. Article translations require `title`, `html_text`, `author_id` and default to `status` `"draft"`; collection translations are locale maps with `name`, `description` and `icon`. `Articles.SearchAsync` uses `GET /articles/search`, filters with `language` (not `locale`), and returns only published articles. Deleting articles or collections returns the whole `{"message": ...}` body. Create/update validation failures sometimes arrive as HTTP 200 with `errors` and raise `UnprocessableEntityException` retaining status 200. Content resources are API key only.
+
+`Collections.ContentsAsync` and `HelpCenter.ContentsAsync` return an `items` page with `page` metadata and forward `language`, `page` and `per_page`; following page links preserves `language`. `Collections.UpdateContentsAsync` and `HelpCenter.UpdateContentsAsync` send only a JSON object with exactly one of `order`, `move` or `remove` and an optional positive `position` with `move`; entries are `article_N`/`collection_N` strings or `{type, id}` objects sent unchanged. Home and `remove` accept collections only, and invalid combinations (such as `position` without `move`, mixed actions, or articles on home) surface the API's flat 422 message as `UnprocessableEntityException`. Both update methods return the whole `{"success": ...}` body after requiring the `success` marker. Collection contents use the positive integer collection slug ID; invalid `collectionId` values raise `ArgumentException` before I/O. Read-only keys can read contents but updates raise `PermissionException` (403), and lost update responses are never retried.
 
 ### Article redirects
 
@@ -938,7 +976,7 @@ All SDK errors inherit from `GistException`. Invalid arguments raise `ArgumentEx
 | `ServerException` | 5xx | |
 | `ConnectionException` | — | Timeouts, refused connections, DNS and TLS failures; the original exception is available as `InnerException` and its type and message are included in `Message`. |
 
-Some API failures come back as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record or list key and gets that instead, it raises `UnprocessableEntityException` whose message is the first error message in the body, or `The API returned errors with HTTP 200` when the body has none. The presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`Contacts.BatchStatusAsync`, `SubscriptionTypes.SubscribeAsync`, `SubscriptionTypes.UnsubscribeAsync`, `Forms.SubscribeAsync`, `Campaigns.SubscribeAsync`, `Campaigns.UnsubscribeAsync`) return such bodies unchanged. Whole-body marker operations (`TokenInfoAsync` expects `workspace_id`, `Contacts.BatchCreateAsync` expects `batch_id`, `ArticleRedirects.DeleteAsync` expects `deleted`, and deletes of articles, collections and news items expect `message`) raise the same `UnprocessableEntityException`.
+Some API failures come back as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record or list key and gets that instead, it raises `UnprocessableEntityException` whose message is the first error message in the body, or `The API returned errors with HTTP 200` when the body has none. The presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`Contacts.BatchStatusAsync`, `SubscriptionTypes.SubscribeAsync`, `SubscriptionTypes.UnsubscribeAsync`, `Forms.SubscribeAsync`, `Campaigns.SubscribeAsync`, `Campaigns.UnsubscribeAsync`) return such bodies unchanged. Whole-body marker operations (`TokenInfoAsync` expects `workspace_id`, `Contacts.BatchCreateAsync` expects `batch_id`, `Collections.UpdateContentsAsync` and `HelpCenter.UpdateContentsAsync` expect `success`, `ArticleRedirects.DeleteAsync` expects `deleted`, and deletes of articles, collections and news items expect `message`) raise the same `UnprocessableEntityException`.
 
 Error messages use the first structured error's `code` and `message`, then the first usable string when there are no structured errors, then top-level `message`, top-level `error`, and finally `HTTP <status>` (or `The API returned errors with HTTP <status>` for HTTP 200 error bodies). Non-JSON error bodies preserve the raw body and fallback status message. An empty 2xx response returns `null` before list wrapping (an empty page for list methods); invalid nonempty JSON in a 2xx response raises plain `ApiException` with message `Invalid JSON in response (HTTP <status>)` and is not retried. Non-object 2xx JSON is returned unchanged or wraps as an empty page, never as a field error.
 
@@ -997,7 +1035,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (135 operations and 452 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (139 operations and 460 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 

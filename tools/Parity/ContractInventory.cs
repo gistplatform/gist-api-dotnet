@@ -16,10 +16,10 @@ internal sealed record CaseRange(string Prefix, int Start, int End)
 internal sealed class ContractInventory
 {
     public const int CurrentVersion = 1;
-    public const int ExpectedOperations = 135;
-    public const int ExpectedCases = 452;
+    public const int ExpectedOperations = 139;
+    public const int ExpectedCases = 460;
     public const int ExpectedCoreCases = 132;
-    public const int ExpectedResourceCases = 320;
+    public const int ExpectedResourceCases = 328;
 
     public static IReadOnlyList<CaseRange> ExpectedCaseRanges { get; } =
     [
@@ -190,6 +190,11 @@ internal static class ContractParser
                 continue;
             }
 
+            if (IsTableHeaderRow(lines, i) && !trimmed.StartsWith("| Case ID |", StringComparison.Ordinal))
+            {
+                break;
+            }
+
             List<string> cells = SplitTableRow(trimmed, i + 1, 5);
             if (cells[0] == "Case ID")
             {
@@ -262,6 +267,17 @@ internal static class ContractParser
 
         return [.. cells];
     }
+
+    private static bool IsTableHeaderRow(string[] lines, int index)
+        => index + 1 < lines.Length
+            && IsTableRow(lines[index + 1].Trim())
+            && SplitRawCells(lines[index + 1].Trim()).All(IsSeparatorCell);
+
+    private static bool IsTableRow(string trimmed)
+        => trimmed.Length >= 2 && trimmed.StartsWith('|') && trimmed.EndsWith('|');
+
+    private static string[] SplitRawCells(string trimmed)
+        => trimmed[1..^1].Split('|').Select(cell => cell.Trim()).ToArray();
 
     private static bool IsSeparatorCell(string cell)
         => cell.Length >= 3 && cell.All(character => character is '-' or ':');
