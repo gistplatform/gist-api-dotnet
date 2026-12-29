@@ -275,6 +275,11 @@ jobs:
               ["ticket_type_id"] = 9,
               ["title"] = "Refund",
               ["contact"] = new Dictionary<string, object?> { ["id"] = 42 },
+              ["message"] = new Dictionary<string, object?>
+              {
+                  ["body"] = "I was charged twice",
+                  ["from"] = new Dictionary<string, object?> { ["type"] = "contact" },
+              },
           });
           if (createdTicket is not JsonElement createdTicketBody || createdTicketBody.GetProperty("id").GetInt32() != 7)
           {
