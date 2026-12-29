@@ -114,6 +114,25 @@ public sealed class ParityTests
         Assert.Equal(new[] { "CORE-001", "RES-310" }, parsed.Cases);
     }
 
+    [Theory]
+    [InlineData("| CORE-133 | ./spec/gist_api/client_spec.rb | behaviour | input | outcome |")]
+    [InlineData("| RES-561 | ./spec/gist_api/resources/teams_spec.rb | behaviour | input | outcome |")]
+    public void RejectsCaseRowsAppendedAfterTrailingMatrixOrOtherTable(string appendedRow)
+    {
+        string matrix = "\n## SDK coverage matrix\n"
+            + "| ID | Operation | Ruby | Python | Node | PHP | Go | Java | .NET |\n"
+            + "| ---: | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+            + "| 1 | client.token_info | [info](https://example.test#RES-311) | [info](https://example.test) | [info](https://example.test) | [info](https://example.test) | [info](https://example.test) | [info](https://example.test) | [info](https://example.test) |\n";
+        string otherTable = "\n## Notes\n| Key | Value |\n| --- | --- |\n| owner | SDK |\n";
+
+        foreach (string trailing in new[] { matrix, otherTable })
+        {
+            string contract = SampleContract + trailing + appendedRow + "\n";
+            FormatException error = Assert.Throws<FormatException>(() => ContractParser.Parse(contract));
+            Assert.Contains("appears outside the named case table", error.Message, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void EmbeddedInventoryIncludesEveryOperationAndCase()
     {

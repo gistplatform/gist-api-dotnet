@@ -192,6 +192,7 @@ internal static class ContractParser
 
             if (IsTableHeaderRow(lines, i) && !trimmed.StartsWith("| Case ID |", StringComparison.Ordinal))
             {
+                RejectCaseRowsAfterCaseTable(lines, i);
                 break;
             }
 
@@ -249,6 +250,27 @@ internal static class ContractParser
         }
 
         return cases;
+    }
+
+    private static void RejectCaseRowsAfterCaseTable(string[] lines, int start)
+    {
+        for (int i = start; i < lines.Length; i++)
+        {
+            string trimmed = lines[i].Trim();
+            if (!trimmed.StartsWith('|'))
+            {
+                continue;
+            }
+
+            int cellEnd = trimmed.IndexOf('|', 1);
+            string firstCell = (cellEnd < 0 ? trimmed[1..] : trimmed[1..cellEnd]).Trim();
+            if (firstCell.StartsWith("CORE-", StringComparison.Ordinal)
+                || firstCell.StartsWith("RES-", StringComparison.Ordinal))
+            {
+                throw new FormatException(
+                    $"contract line {i + 1}: named case row '{firstCell}' appears outside the named case table");
+            }
+        }
     }
 
     private static List<string> SplitTableRow(string trimmed, int lineNumber, int expectedColumns)

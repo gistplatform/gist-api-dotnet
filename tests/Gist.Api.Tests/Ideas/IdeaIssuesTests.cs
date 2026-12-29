@@ -737,7 +737,7 @@ public sealed class IdeaIssuesTests
         const string conflictBody =
             """{"errors":[{"code":"not_valid","field":"issue","value":null,"message":"Check the linked issues and request ID"}]}""";
         const string notFoundBody =
-            """{"errors":[{"code":"not_found","field":null,"value":null,"message":"Couldn't find IdeaIssue"}]}""";
+            """{"errors":[{"code":"not_found","field":null,"value":null,"message":"Couldn't find Idea_issue"}]}""";
         const string sharedErrorsBody = """{"errors":["Something went wrong. Please try again later."]}""";
         var invalidUpdateAttributes = new Dictionary<string, object?>
         {
@@ -823,7 +823,7 @@ public sealed class IdeaIssuesTests
         Assert.Equal("issue", Assert.Single(conflict.Errors).GetProperty("field").GetString());
         Assert.Equal(404, missing.Status);
         Assert.Equal("not_found", missing.Code);
-        Assert.Equal("Couldn't find IdeaIssue", missing.Message);
+        Assert.Equal("Couldn't find Idea_issue", missing.Message);
         Assert.Equal(200, update200.Status);
         Assert.Equal("Something went wrong. Please try again later.", update200.Message);
         Assert.Equal(200, event200.Status);
@@ -1103,7 +1103,7 @@ public sealed class IdeaIssuesTests
         const string invalidBody =
             """{"errors":[{"code":"invalid_record","message":"Invalid Feedback parameters"}]}""";
         const string notFoundBody =
-            """{"errors":[{"code":"not_found","field":null,"value":null,"message":"Couldn't find IdeaIssue"}]}""";
+            """{"errors":[{"code":"not_found","field":null,"value":null,"message":"Couldn't find Idea_issue"}]}""";
         const string unavailableBody =
             """{"errors":[{"code":"service_unavailable","message":"The issue provider is temporarily unavailable"}]}""";
         const string preservedBody = """{"issues":[],"errors":["partial note"],"extra":"kept"}""";
@@ -1181,7 +1181,7 @@ public sealed class IdeaIssuesTests
         Assert.Equal("Feedback access denied", authSearch.Message);
         Assert.Equal(404, hidden.Status);
         Assert.Equal("not_found", hidden.Code);
-        Assert.Equal("Couldn't find IdeaIssue", hidden.Message);
+        Assert.Equal("Couldn't find Idea_issue", hidden.Message);
         Assert.Equal(422, invalidSearch.Status);
         Assert.Equal("invalid_record", invalidSearch.Code);
         Assert.Equal("Invalid Feedback parameters", invalidSearch.Message);

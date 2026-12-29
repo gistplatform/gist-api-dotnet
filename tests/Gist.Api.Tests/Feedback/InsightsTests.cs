@@ -769,7 +769,7 @@ public sealed class InsightsTests
         const string forbiddenBody =
             """{"errors":[{"code":"action_forbidden","message":"Feedback access denied"}]}""";
         const string missingBody =
-            """{"errors":[{"code":"not_found","field":null,"value":null,"message":"Couldn't find InsightExtraction"}]}""";
+            """{"errors":[{"code":"not_found","field":null,"value":null,"message":"Couldn't find Insight_extraction"}]}""";
         const string invalidBody =
             """{"errors":[{"code":"invalid_record","message":"Invalid Feedback parameters"}]}""";
         const string unavailableBody = """{"status":"error","errors":"Unavailable"}""";
@@ -812,7 +812,7 @@ public sealed class InsightsTests
         Assert.DoesNotContain("sk-gist-read-only", readonlyError.ToString(), StringComparison.Ordinal);
         Assert.Equal(404, otherError.Status);
         Assert.Equal("not_found", otherError.Code);
-        Assert.Equal("Couldn't find InsightExtraction", otherError.Message);
+        Assert.Equal("Couldn't find Insight_extraction", otherError.Message);
         Assert.DoesNotContain("other-full-key", otherError.ToString(), StringComparison.Ordinal);
         Assert.Equal(422, invalidError.Status);
         Assert.Equal("invalid_record", invalidError.Code);
