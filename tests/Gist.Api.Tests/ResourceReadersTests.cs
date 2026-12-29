@@ -48,6 +48,8 @@ public sealed class ResourceReadersTests
         Assert.Same(client.TicketStates, client.TicketStates);
         Assert.IsType<TicketsResource>(client.Tickets);
         Assert.Same(client.Tickets, client.Tickets);
+        Assert.IsType<IdeasResource>(client.Ideas);
+        Assert.Same(client.Ideas, client.Ideas);
         Assert.IsType<AssetsResource>(client.Assets);
         Assert.IsType<NewsCentersResource>(client.NewsCenters);
         Assert.IsType<NewsItemsResource>(client.NewsItems);

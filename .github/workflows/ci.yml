@@ -362,6 +362,57 @@ jobs:
               throw new InvalidOperationException("Unexpected ticket delete result");
           }
 
+          Page ideas = await client.Ideas.ListAsync(
+              new Dictionary<string, object?> { ["q"] = "export", ["status"] = "open" });
+          if (ideas.Count != 1 || ideas[0].GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected ideas list result");
+          }
+
+          JsonElement? idea = await client.Ideas.FindAsync(42);
+          if (idea is not JsonElement ideaBody || ideaBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected idea find result");
+          }
+
+          JsonElement? createdIdea = await client.Ideas.CreateAsync(
+              new Dictionary<string, object?> { ["title"] = "Export reports as CSV" });
+          if (createdIdea is not JsonElement createdIdeaBody || createdIdeaBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected idea create result");
+          }
+
+          JsonElement? updatedIdea = await client.Ideas.UpdateAsync(
+              42,
+              new Dictionary<string, object?> { ["description"] = null });
+          if (updatedIdea is not JsonElement updatedIdeaBody || updatedIdeaBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected idea update result");
+          }
+
+          JsonElement? ideaPreview = await client.Ideas.StatusPreviewAsync(
+              42,
+              new Dictionary<string, object?> { ["status"] = "in_progress", ["update_both"] = false });
+          if (ideaPreview is not JsonElement ideaPreviewBody
+              || ideaPreviewBody.GetProperty("review").GetString() != "review-token-42")
+          {
+              throw new InvalidOperationException("Unexpected idea status preview result");
+          }
+
+          JsonElement? changedIdea = await client.Ideas.ChangeStatusAsync(
+              42,
+              new Dictionary<string, object?>
+              {
+                  ["status"] = "in_progress",
+                  ["update_both"] = false,
+                  ["review"] = ideaPreviewBody.GetProperty("review").GetString(),
+              });
+          if (changedIdea is not JsonElement changedIdeaBody
+              || changedIdeaBody.GetProperty("status").GetString() != "in_progress")
+          {
+              throw new InvalidOperationException("Unexpected idea status change result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -403,6 +454,47 @@ jobs:
                       return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                       {
                           Content = new StringContent("""{"ticket":{"id":9}}""", Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/status_preview", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"preview":{"topic_id":42,"next_idea":"in_progress","review":"review-token-42"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/change_status", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"idea":{"id":42,"status":"in_progress"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent("""{"idea":{"id":42}}""", Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas", StringComparison.Ordinal))
+                  {
+                      string ideasPayload = request.Method == HttpMethod.Get
+                          ? """{"ideas":[{"id":42}],"total_count":1,"pages":{}}"""
+                          : """{"idea":{"id":42}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(ideasPayload, Encoding.UTF8, "application/json"),
                       });
                   }
 

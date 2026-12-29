@@ -780,6 +780,36 @@
       "name": "tickets.delete",
       "verb": "DELETE",
       "path": "/tickets/:id"
+    },
+    {
+      "name": "ideas.list",
+      "verb": "GET",
+      "path": "/ideas"
+    },
+    {
+      "name": "ideas.find",
+      "verb": "GET",
+      "path": "/ideas/:id"
+    },
+    {
+      "name": "ideas.create",
+      "verb": "POST",
+      "path": "/ideas"
+    },
+    {
+      "name": "ideas.update",
+      "verb": "PATCH",
+      "path": "/ideas/:id"
+    },
+    {
+      "name": "ideas.status_preview",
+      "verb": "POST",
+      "path": "/ideas/:id/status_preview"
+    },
+    {
+      "name": "ideas.change_status",
+      "verb": "POST",
+      "path": "/ideas/:id/change_status"
     }
   ],
   "cases": [
@@ -1276,6 +1306,18 @@
     "RES-359",
     "RES-360",
     "RES-361",
-    "RES-362"
+    "RES-362",
+    "RES-363",
+    "RES-364",
+    "RES-365",
+    "RES-366",
+    "RES-367",
+    "RES-368",
+    "RES-369",
+    "RES-370",
+    "RES-371",
+    "RES-372",
+    "RES-373",
+    "RES-374"
   ]
 }

@@ -1,6 +1,6 @@
 # Gist.Api
 
-The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, news, file uploads and ecommerce.
+The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, ideas, news, file uploads and ecommerce.
 
 `Gist.Api` targets `net10.0`, uses `HttpClient`, `System.Text.Json` and async streams, and has no runtime package dependencies.
 
@@ -118,6 +118,9 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `Teams`, `Teammates` | Yes |
 | `TicketTypes`, `TicketStates`, ticket reads (`ListAsync`, `FindAsync`, `SearchAsync`, `MessagesAsync`) | Yes (`read_tickets` scope) |
 | `Tickets.CreateAsync`, `Tickets.UpdateAsync`, `Tickets.AddNoteAsync`, `Tickets.AssignAsync`, `Tickets.ChangeStatusAsync`, `Tickets.LinkAsync`, `Tickets.UnlinkAsync`, `Tickets.ShareAsync`, `Tickets.DeleteAsync` | Yes (`write_tickets`; customer `CreateAsync` also requires `write_conversations`) |
+| `Ideas.ListAsync`, `Ideas.FindAsync` | Yes (`read_ideas` scope) |
+| `Ideas.CreateAsync`, `Ideas.UpdateAsync` | Yes (`write_ideas` scope) |
+| `Ideas.StatusPreviewAsync`, `Ideas.ChangeStatusAsync` | Yes (`publish_feedback` scope) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
@@ -935,6 +938,73 @@ These read operations require the `read_tickets` OAuth scope or an API key (full
 
 `Tickets.LinkAsync(ticketId, attributes)` sends `POST /tickets/{ticketId}/link` and unwraps the HTTP 200 `ticket`; `attributes` carries `conversation_id` in the JSON body plus optional actor fields (`teammate_id`, `email` or a bot/teammate `from`), and the API rejects a conversation with a different contact with 422 `other_contact`. `Tickets.UnlinkAsync(ticketId, attributes)` sends `DELETE /tickets/{ticketId}/link` with `conversation_id` and optional actor fields in the JSON body and an `application/json` Content-Type, never in the query string; unlink returns the ticket with `linked_conversation_id` cleared, and a shared ticket returns 422 `shared`. `Tickets.ShareAsync(ticketId, attributes)` sends `POST /tickets/{ticketId}/share`, sending `{}` when attributes are omitted, and unwraps the `ticket` with `shared: true`; an already shared ticket returns 422 `already_shared`, and sharing requires a paid plan (403 `plan_required`). `Tickets.DeleteAsync(id, attributes)` sends `DELETE /tickets/{id}` and unwraps the HTTP 200 `ticket` containing the deleted record. When attributes are omitted or empty, the DELETE has no body and no Content-Type; passing actor attributes sends them as JSON. All four validate `ticketId`/`id` locally before I/O, copy attributes without mutating caller dictionaries, and perform no additional client business validation. They act on internal tickets only: a customer ticket returns 422 `use_conversation` as `UnprocessableEntityException`, unavailable or missing tickets return `NotFoundException` (404), invalid input returns `BadRequestException` (400) or `UnprocessableEntityException` (422), missing credentials return `AuthenticationException` (401), and read-only keys or missing `write_tickets` scope return `PermissionException` (403). OAuth tokens need `write_tickets`; full API keys work and read-only keys fail. All four retry 429 and pre-connection failures, and are never retried after an uncertain delivery, read timeout, reset or 5xx; cancellation is propagated without retry.
 
+## Ideas
+
+```csharp
+// List ideas with q and status filters; page links keep the filters
+Page ideas = await client.Ideas.ListAsync(new Dictionary<string, object?>
+{
+    ["q"] = "export report",
+    ["status"] = "open",
+    ["page"] = 1,
+    ["per_page"] = 20,
+});
+foreach (JsonElement idea in ideas)
+{
+    Console.WriteLine(idea.GetProperty("title"));
+}
+Page? nextIdeas = await ideas.NextPageAsync();
+
+// Find one idea by its idea ID (42); linked posts use separate post IDs
+JsonElement? foundIdea = await client.Ideas.FindAsync(42);
+
+// Create with flat title and optional description
+JsonElement? createdIdea = await client.Ideas.CreateAsync(new Dictionary<string, object?>
+{
+    ["title"] = "Export reports as CSV",
+    ["description"] = "Download the filtered report.",
+});
+
+// Update title or description; an explicit null clears the description,
+// while an omitted key preserves the existing description.
+JsonElement? clearedIdea = await client.Ideas.UpdateAsync(42, new Dictionary<string, object?>
+{
+    ["description"] = null,
+});
+JsonElement? retitledIdea = await client.Ideas.UpdateAsync(42, new Dictionary<string, object?>
+{
+    ["title"] = "Export filtered reports as CSV",
+});
+
+// Preview a status change. This makes one POST and does not write anything.
+JsonElement? preview = await client.Ideas.StatusPreviewAsync(42, new Dictionary<string, object?>
+{
+    ["status"] = "in_progress",
+    ["update_both"] = false,
+});
+string review = preview!.Value.GetProperty("review").GetString()!;
+
+// Only after your application shows the preview and the caller approves it,
+// submit the status and returned review explicitly. A 409 ApiException means
+// the caller must preview and approve again; never resubmit a stale review.
+try
+{
+    JsonElement? changedIdea = await client.Ideas.ChangeStatusAsync(42, new Dictionary<string, object?>
+    {
+        ["status"] = "in_progress",
+        ["update_both"] = false,
+        ["review"] = review,
+    });
+    Console.WriteLine(changedIdea?.GetProperty("status"));
+}
+catch (ApiException error) when (error.Status == 409)
+{
+    Console.WriteLine($"Review no longer valid ({error.Code}); preview and ask again.");
+}
+```
+
+`Ideas.ListAsync` sends `GET /ideas` with optional `q`, `status`, `page` and `per_page` (default 50, maximum 60) filters and returns an `ideas` page with `total_count` and `pages`; `NextPageAsync` and `AutoPagingAsync` follow server links unchanged, retaining the filters, and end at a blank page. `Ideas.FindAsync(id)` sends `GET /ideas/{id}` and unwraps the `idea` envelope. `Ideas.CreateAsync(attributes)` sends flat `title` and optional `description` JSON to `POST /ideas` and unwraps the `idea`; `Ideas.UpdateAsync(id, attributes)` patches flat `title` and/or `description` at `PATCH /ideas/{id}` and unwraps the `idea`. Explicit `null` clears a description; an omitted description preserves it, and no `version` or status fields are injected. `Ideas.StatusPreviewAsync(id, attributes)` sends `status` and optional `update_both` (including explicit `false`) to `POST /ideas/{id}/status_preview`, unwraps the `preview` with `review`, `can_update_both`, `next_idea` and linked post details, and performs no write. `Ideas.ChangeStatusAsync(id, attributes)` posts `status`, optional `update_both` and the caller-supplied `review` from an approved preview to `POST /ideas/{id}/change_status` and unwraps the updated `idea`. The SDK never previews automatically, approves a change, refreshes or resubmits a stale review after a 409 conflict, or applies the linked post version. All four id methods validate `id` locally before I/O, and attribute dictionaries are copied without mutation. `ListAsync` and `FindAsync` accept OAuth `read_ideas`, full keys and read-only keys; `CreateAsync` and `UpdateAsync` need OAuth `write_ideas` or a full key; `StatusPreviewAsync` and `ChangeStatusAsync` need OAuth `publish_feedback` or a full key. Read-only keys fail writes with `PermissionException` (403); hidden or unavailable workspaces and foreign ideas return `NotFoundException` (404), invalid input returns `UnprocessableEntityException` (422), and stale or mismatched reviews return plain `ApiException` with status 409. `ListAsync` retries transient GET failures; all writes retry 429 and pre-connection failures, and are never retried after an uncertain delivery, read timeout, reset, 5xx or 409; cancellation is propagated without retry.
+
 ## Assets
 
 ```csharp
@@ -1238,7 +1308,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (156 operations and 494 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (162 operations and 506 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 
