@@ -643,6 +643,28 @@ jobs:
               throw new InvalidOperationException("Unexpected insight update result");
           }
 
+          JsonElement? extraction = await client.Insights.ExtractAsync(new Dictionary<string, object?>
+          {
+              ["request_id"] = "interview-42",
+              ["confirm"] = true,
+              ["messages"] = new[]
+              {
+                  new Dictionary<string, object?> { ["from"] = "customer", ["text"] = "Need a calendar" },
+              },
+          });
+          if (extraction is not JsonElement extractionBody
+              || extractionBody.GetProperty("status").GetString() != "queued")
+          {
+              throw new InvalidOperationException("Unexpected insight extraction result");
+          }
+
+          JsonElement? fetchedExtraction = await client.Insights.ExtractionAsync("interview-42");
+          if (fetchedExtraction is not JsonElement fetchedExtractionBody
+              || fetchedExtractionBody.GetProperty("status").GetString() != "completed")
+          {
+              throw new InvalidOperationException("Unexpected insight extraction lookup result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -770,6 +792,28 @@ jobs:
                       return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                       {
                           Content = new StringContent(ideasPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/insights/extractions/interview-42", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"extraction":{"status":"completed","candidates":[]}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/insights/extractions", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"extraction":{"status":"queued"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
                       });
                   }
 

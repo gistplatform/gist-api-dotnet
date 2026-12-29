@@ -865,6 +865,16 @@
       "name": "insights.update",
       "verb": "PATCH",
       "path": "/insights/:id"
+    },
+    {
+      "name": "insights.extract",
+      "verb": "POST",
+      "path": "/insights/extractions"
+    },
+    {
+      "name": "insights.extraction",
+      "verb": "GET",
+      "path": "/insights/extractions/:request_id"
     }
   ],
   "cases": [
@@ -1395,6 +1405,10 @@
     "RES-393",
     "RES-394",
     "RES-395",
-    "RES-396"
+    "RES-396",
+    "RES-397",
+    "RES-398",
+    "RES-399",
+    "RES-400"
   ]
 }

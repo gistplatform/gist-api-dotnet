@@ -127,6 +127,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `IdeaIssues.StatusEventAsync` | Yes, only with the linked provider application's Gist OAuth grant and `write_ideas` (controlling links also require `publish_feedback`; workspace keys and other OAuth applications get 403) |
 | `Insights.ListAsync`, `Insights.FindAsync` | Yes (`read_insights` scope; read-only API keys can read) |
 | `Insights.CreateAsync`, `Insights.UpdateAsync` | Yes (`write_insights` scope; full API keys only) |
+| `Insights.ExtractAsync`, `Insights.ExtractionAsync` | No: full workspace API key only (read-only keys get 403; OAuth tokens get 401) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
@@ -1221,11 +1222,30 @@ JsonElement? unlinkedInsight = await client.Insights.UpdateAsync(42, new Diction
     ["idea_id"] = null,
     ["contact_id"] = null,
 });
+
+// Submit a confirmed transcript extraction; the caller owns request_id and
+// confirm, and the SDK never polls or retrieves the result automatically.
+JsonElement? extraction = await client.Insights.ExtractAsync(new Dictionary<string, object?>
+{
+    ["request_id"] = "interview-42",
+    ["confirm"] = true,
+    ["messages"] = new[]
+    {
+        new Dictionary<string, object?> { ["from"] = "teammate", ["text"] = "We export every Friday." },
+        new Dictionary<string, object?> { ["from"] = "customer", ["text"] = "Need a calendar for me@example.org" },
+        new Dictionary<string, object?> { ["from"] = "assistant", ["text"] = "I can share a sample." },
+    },
+});
+
+// Retrieve the extraction explicitly later with the same full workspace key.
+JsonElement? fetchedExtraction = await client.Insights.ExtractionAsync("interview-42");
 ```
 
 `Insights.ListAsync(query)` sends `GET /insights` with optional `q`, `origin` (`gist` or `external`), `source_name`, `kind` (`asked` or `struggled`), `idea_id`, `from`/`to` (`YYYY-MM-DD`) and `page`/`per_page` (default 50, maximum 60) filters, and returns an `insights` page. `NextPageAsync` and `AutoPagingAsync` follow `pages.next` links lazily with the existing host confinement and loop protection, retaining filters; `total_count` stays on the wire outside `Page`. `Insights.FindAsync(id)` sends `GET /insights/{id}` and unwraps the `insight` envelope. `Insights.CreateAsync(attributes)` sends flat attributes to `POST /insights` and unwraps the `insight`; `Insights.UpdateAsync(id, attributes)` patches flat fields at `PATCH /insights/{id}` and unwraps the `insight`. External captures send `said_at` and nullable attribution; Gist captures send `conversation_id`, `message_id`, the exact normalized `quote` and integer `quote_start`/`quote_length` (zero offsets are preserved). `request_id` is caller-owned and never generated: the same key and payload replay the existing insight, while the same key with a different payload raises a plain `ApiException` with status `409`, code `not_unique`, field `request_id` and message `Request already used`. Update accepts flat fields only: Gist-origin insights allow `kind` and `idea_id`, while external-origin insights also allow `quote`, `said_at`, contact and source fields. Explicit `null` clears `idea_id` (both origins) and `contact_id`, `source_name`, `source_url` or `external_id` (external origin); an omitted key preserves the current value. All four id methods validate `id` locally before I/O, and attribute methods copy caller dictionaries without mutating inputs or adding business validation.
 
-`Insights.ListAsync` and `Insights.FindAsync` require OAuth `read_insights` or a workspace API key (read-only keys can read). `Insights.CreateAsync` and `Insights.UpdateAsync` require OAuth `write_insights` or a full workspace API key (read-only keys fail with `PermissionException` 403). Missing or invalid credentials return `AuthenticationException` (401); missing scope or Feedback access denial returns `PermissionException` (403); unavailable or hidden workspaces, missing, foreign, hidden or dismissed records, hidden `idea_id` filters and disabled external capture return `NotFoundException` (404); validation failures return `UnprocessableEntityException` (422). HTTP 200 error bodies raise `UnprocessableEntityException` retaining status 200 for all four operations. `ListAsync` and `FindAsync` follow GET retry rules; `CreateAsync` and `UpdateAsync` retry 429 and pre-connection failures only, and are never retried after an uncertain delivery, read timeout, reset or 5xx. Cancellation is propagated without retry.
+`Insights.ExtractAsync(attributes)` sends `POST /insights/extractions` with the caller's flat attributes and unwraps the `extraction` envelope. The caller owns `request_id` (an opaque string matching the server's `[a-zA-Z0-9_-]{1,128}` rule), explicit `confirm: true` and the ordered `messages` array of `{from, text}` objects; the SDK forwards them without business validation, generating IDs, inferring confirmation, polling or automatically retrieving results. `Insights.ExtractionAsync(requestId)` sends `GET /insights/extractions/{requestId}` and unwraps the `extraction` object in any state (`queued`, `running`, `completed` or `failed`), preserving unknown server fields. It validates `requestId` locally as `request_id` (missing, blank, `.` and `..` reject before I/O) and percent-encodes the opaque ID once as one path segment. Results are stored per workspace and API key, so only the same full workspace key can retrieve a submission; another full key or a missing result gets `NotFoundException` (404). A conflicting payload for the same `request_id` raises plain `ApiException` with status `409`, code `not_unique`, field `request_id` and message `Request already used`; missing, false or omitted confirmation or `request_id` and other validation failures surface the API's `UnprocessableEntityException` (422). Both operations are full workspace API-key-only: read-only keys fail with `PermissionException` (403) and OAuth tokens get `AuthenticationException` (401). `ExtractAsync` retries 429 and pre-connection failures only and is never retried after an uncertain delivery, read timeout, reset or 5xx; `ExtractionAsync` follows GET retry rules. Transcript text and credentials never appear in client or resource `ToString()` output or error diagnostics.
+
+`Insights.ListAsync` and `Insights.FindAsync` require OAuth `read_insights` or a workspace API key (read-only keys can read). `Insights.CreateAsync` and `Insights.UpdateAsync` require OAuth `write_insights` or a full workspace API key (read-only keys fail with `PermissionException` 403). Missing or invalid credentials return `AuthenticationException` (401); missing scope or Feedback access denial returns `PermissionException` (403); unavailable or hidden workspaces, missing, foreign, hidden or dismissed records, hidden `idea_id` filters and disabled external capture return `NotFoundException` (404); validation failures return `UnprocessableEntityException` (422). HTTP 200 error bodies raise `UnprocessableEntityException` retaining status 200 for all six operations. `ListAsync`, `FindAsync` and `ExtractionAsync` follow GET retry rules; `CreateAsync`, `UpdateAsync` and `ExtractAsync` retry 429 and pre-connection failures only, and are never retried after an uncertain delivery, read timeout, reset or 5xx. Cancellation is propagated without retry.
 
 ## Assets
 
@@ -1530,7 +1550,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (173 operations and 528 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (175 operations and 532 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 

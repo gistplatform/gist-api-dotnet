@@ -48,4 +48,23 @@ public sealed class InsightsResource
             envelope: "insight",
             cancellationToken: cancellationToken);
     }
+
+    /// <summary>Submits a confirmed transcript extraction and unwraps the extraction envelope.</summary>
+    public Task<JsonElement?> ExtractAsync(
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+        => _client.PostAsync(
+            "/insights/extractions",
+            GistClient.CopyAttributes(attributes),
+            envelope: "extraction",
+            cancellationToken: cancellationToken);
+
+    /// <summary>Fetches an extraction by opaque request id and unwraps the extraction envelope.</summary>
+    public Task<JsonElement?> ExtractionAsync(
+        object? requestId,
+        CancellationToken cancellationToken = default)
+        => _client.GetAsync(
+            GistClient.BuildPath("insights", "extractions", GistClient.RequireId(requestId, "request_id")),
+            envelope: "extraction",
+            cancellationToken: cancellationToken);
 }
