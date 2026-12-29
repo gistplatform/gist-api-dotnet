@@ -892,7 +892,7 @@ JsonElement? closedTicket = await client.Tickets.ChangeStatusAsync(7, new Dictio
 JsonElement? snoozedTicket = await client.Tickets.ChangeStatusAsync(7, new Dictionary<string, object?>
 {
     ["state"] = "snoozed",
-    ["snooze_until"] = 1_800_000_000,
+    ["snooze_until"] = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds(),
     ["email"] = "ada@example.com",
 });
 ```
