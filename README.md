@@ -1,6 +1,6 @@
 # Gist.Api
 
-The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, ideas, idea issues, insights, news, file uploads and ecommerce.
+The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, ideas, idea issues, insights, public feedback boards and roadmap, news, file uploads and ecommerce.
 
 `Gist.Api` targets `net10.0`, uses `HttpClient`, `System.Text.Json` and async streams, and has no runtime package dependencies.
 
@@ -128,6 +128,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `Insights.ListAsync`, `Insights.FindAsync` | Yes (`read_insights` scope; read-only API keys can read) |
 | `Insights.CreateAsync`, `Insights.UpdateAsync` | Yes (`write_insights` scope; full API keys only) |
 | `Insights.ExtractAsync`, `Insights.ExtractionAsync` | No: full workspace API key only (read-only keys get 403; OAuth tokens get 401) |
+| `Boards.ListAsync`, `Boards.FindAsync`, `Roadmap.ListAsync`, `Roadmap.FindAsync` | Yes (`read_ideas` scope; read-only API keys can read) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
@@ -1247,6 +1248,42 @@ JsonElement? fetchedExtraction = await client.Insights.ExtractionAsync("intervie
 
 `Insights.ListAsync` and `Insights.FindAsync` require OAuth `read_insights` or a workspace API key (read-only keys can read). `Insights.CreateAsync` and `Insights.UpdateAsync` require OAuth `write_insights` or a full workspace API key (read-only keys fail with `PermissionException` 403). Missing or invalid credentials return `AuthenticationException` (401); missing scope or Feedback access denial returns `PermissionException` (403); unavailable or hidden workspaces, missing, foreign, hidden or dismissed records, hidden `idea_id` filters and disabled external capture return `NotFoundException` (404); validation failures return `UnprocessableEntityException` (422). HTTP 200 error bodies raise `UnprocessableEntityException` retaining status 200 for all six operations. `ListAsync`, `FindAsync` and `ExtractionAsync` follow GET retry rules; `CreateAsync`, `UpdateAsync` and `ExtractAsync` retry 429 and pre-connection failures only, and are never retried after an uncertain delivery, read timeout, reset or 5xx. Cancellation is propagated without retry.
 
+## Boards and roadmap
+
+```csharp
+// List public boards; only page and per_page are accepted by the server.
+Page boards = await client.Boards.ListAsync(new Dictionary<string, object?>
+{
+    ["page"] = 1,
+    ["per_page"] = 20,
+});
+foreach (JsonElement board in boards)
+{
+    Console.WriteLine(board.GetProperty("name"));
+}
+Page? nextBoards = await boards.NextPageAsync();
+
+// Find one public board by its board ID
+JsonElement? board3 = await client.Boards.FindAsync(3);
+
+// List live roadmap entries, optionally filtered by board and status.
+Page roadmap = await client.Roadmap.ListAsync(new Dictionary<string, object?>
+{
+    ["board_id"] = 3,
+    ["status"] = "planned",
+    ["page"] = 1,
+    ["per_page"] = 20,
+});
+Page? nextRoadmap = await roadmap.NextPageAsync();
+
+// Find one live roadmap post by its public post ID (not its idea ID).
+JsonElement? post7 = await client.Roadmap.FindAsync(7);
+```
+
+`Boards.ListAsync(query)` sends `GET /boards` with optional `page`/`per_page` (default 50, maximum 60) and returns a `boards` page; other filters such as `q` or `board_id` are forwarded without local business validation so the API can reject them with 422 `invalid_record`. `Boards.FindAsync(id)` sends `GET /boards/{id}` and unwraps the `board` envelope. `Roadmap.ListAsync(query)` sends `GET /roadmap` with optional `board_id`, `status` (`open`, `considering`, `planned`, `in_progress`, `shipped` or `not_planned`), `page` and `per_page`, preserving filters and unknown server fields; `Roadmap.FindAsync(postId)` sends `GET /roadmap/{postId}` and unwraps the live `post` envelope by public post ID. Roadmap posts have `id`, `title`, `body_html`, `board_id`, `status`, `votes` and `published_at`; draft, private, unpublished and out-of-window posts return `NotFoundException` (404) without any draft lookup or fallback. Both lists return `Page` results with `total_count` kept on the wire outside `Page`, and `NextPageAsync`/`AutoPagingAsync` follow `pages.next` lazily with host confinement, loop protection and cancellation. Both id methods validate `id`/`post_id` locally before I/O and percent-encode each path segment once; missing ids and `.`/`..` raise `ArgumentException` with no request.
+
+All four operations accept OAuth tokens with `read_ideas`, full workspace API keys and read-only API keys. Missing or invalid credentials return `AuthenticationException` (401); tokens without `read_ideas` and teammates without Feedback read permission return `PermissionException` (403); missing or unavailable boards, posts or Feedback portals return `NotFoundException` (404); malformed paging, unknown filters, malformed ids and other validation failures return `UnprocessableEntityException` (422). HTTP 200 error bodies lacking the marker raise `UnprocessableEntityException` retaining status 200. All four follow GET retry rules (transient 503/504/502 and post-connect failures, plus 429), and cancellation is propagated without retry.
+
 ## Assets
 
 ```csharp
@@ -1550,7 +1587,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (175 operations and 532 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (179 operations and 540 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 

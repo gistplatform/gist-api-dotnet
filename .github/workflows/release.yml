@@ -665,6 +665,32 @@ jobs:
               throw new InvalidOperationException("Unexpected insight extraction lookup result");
           }
 
+          Page boards = await client.Boards.ListAsync(
+              new Dictionary<string, object?> { ["page"] = 1, ["per_page"] = 20 });
+          if (boards.Count != 1 || boards[0].GetProperty("id").GetInt32() != 3)
+          {
+              throw new InvalidOperationException("Unexpected boards list result");
+          }
+
+          JsonElement? board = await client.Boards.FindAsync(3);
+          if (board is not JsonElement boardBody || boardBody.GetProperty("name").GetString() != "Feature requests")
+          {
+              throw new InvalidOperationException("Unexpected board find result");
+          }
+
+          Page roadmapPosts = await client.Roadmap.ListAsync(
+              new Dictionary<string, object?> { ["board_id"] = 3, ["status"] = "planned" });
+          if (roadmapPosts.Count != 1 || roadmapPosts[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected roadmap list result");
+          }
+
+          JsonElement? roadmapPost = await client.Roadmap.FindAsync(7);
+          if (roadmapPost is not JsonElement roadmapPostBody || roadmapPostBody.GetProperty("board_id").GetInt32() != 3)
+          {
+              throw new InvalidOperationException("Unexpected roadmap find result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -792,6 +818,50 @@ jobs:
                       return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                       {
                           Content = new StringContent(ideasPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/boards/3", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"board":{"id":3,"name":"Feature requests"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/boards", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"boards":[{"id":3,"name":"Feature requests"}],"total_count":1,"pages":{}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/roadmap/7", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"post":{"id":7,"title":"Export filtered reports","body_html":"<p>Download the selected rows.</p>","board_id":3,"status":"planned","votes":12,"published_at":"2026-12-20T10:00:00.000Z"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/roadmap", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"roadmap":[{"id":7,"title":"Export filtered reports"}],"total_count":1,"pages":{}}""",
+                              Encoding.UTF8,
+                              "application/json"),
                       });
                   }
 

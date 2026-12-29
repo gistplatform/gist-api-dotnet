@@ -875,6 +875,26 @@
       "name": "insights.extraction",
       "verb": "GET",
       "path": "/insights/extractions/:request_id"
+    },
+    {
+      "name": "boards.list",
+      "verb": "GET",
+      "path": "/boards"
+    },
+    {
+      "name": "boards.find",
+      "verb": "GET",
+      "path": "/boards/:id"
+    },
+    {
+      "name": "roadmap.list",
+      "verb": "GET",
+      "path": "/roadmap"
+    },
+    {
+      "name": "roadmap.find",
+      "verb": "GET",
+      "path": "/roadmap/:id"
     }
   ],
   "cases": [
@@ -1409,6 +1429,14 @@
     "RES-397",
     "RES-398",
     "RES-399",
-    "RES-400"
+    "RES-400",
+    "RES-401",
+    "RES-402",
+    "RES-403",
+    "RES-404",
+    "RES-405",
+    "RES-406",
+    "RES-407",
+    "RES-408"
   ]
 }
