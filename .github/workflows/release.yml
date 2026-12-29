@@ -348,7 +348,7 @@ jobs:
 
           JsonElement? updatedContents = await client.Collections.UpdateContentsAsync(
               "42",
-              new Dictionary<string, object?> { ["order"] = new[] { "collection_42" } });
+              new Dictionary<string, object?> { ["order"] = new[] { "collection_8" } });
           if (updatedContents is not JsonElement contentsBody || !contentsBody.GetProperty("success").GetBoolean())
           {
               throw new InvalidOperationException("Unexpected contents update result");
