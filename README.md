@@ -1135,7 +1135,7 @@ JsonElement? refreshedIssue = await client.IdeaIssues.RefreshAsync(42, 7);
 // caller-owned delivery_id and timestamp unchanged.
 var statusEvent = new Dictionary<string, object?>
 {
-    ["delivery_id"] = "123e4567-e89b-12d3-a456-426614174000",
+    ["delivery_id"] = Guid.NewGuid().ToString(),
     ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
     ["external_id"] = "ext-7",
     ["state_type"] = "completed",
