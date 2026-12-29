@@ -691,6 +691,42 @@ jobs:
               throw new InvalidOperationException("Unexpected roadmap find result");
           }
 
+          Page privatePosts = await client.Posts.ListAsync(
+              new Dictionary<string, object?> { ["state"] = "draft", ["idea_id"] = 42 });
+          if (privatePosts.Count != 1 || privatePosts[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected posts list result");
+          }
+
+          JsonElement? privatePost = await client.Posts.FindAsync(7);
+          if (privatePost is not JsonElement privatePostBody
+              || privatePostBody.GetProperty("draft").GetProperty("title").GetString() != "Export filtered report")
+          {
+              throw new InvalidOperationException("Unexpected posts find result");
+          }
+
+          JsonElement? createdPost = await client.Posts.CreateAsync(
+              new Dictionary<string, object?> { ["idea_id"] = 42 });
+          if (createdPost is not JsonElement createdPostBody || createdPostBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected posts create result");
+          }
+
+          JsonElement? updatedPost = await client.Posts.UpdateAsync(7, new Dictionary<string, object?>
+          {
+              ["title"] = "Export filtered reports",
+              ["body_html"] = "<p>Download the selected rows.</p>",
+              ["board_id"] = null,
+              ["assignee_id"] = null,
+              ["version"] = 2,
+          });
+          if (updatedPost is not JsonElement updatedPostBody
+              || updatedPostBody.GetProperty("version").GetInt32() != 3
+              || updatedPostBody.GetProperty("draft").GetProperty("assignee_id").ValueKind != JsonValueKind.Null)
+          {
+              throw new InvalidOperationException("Unexpected posts update result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -862,6 +898,28 @@ jobs:
                               """{"roadmap":[{"id":7,"title":"Export filtered reports"}],"total_count":1,"pages":{}}""",
                               Encoding.UTF8,
                               "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts/7", StringComparison.Ordinal))
+                  {
+                      string postPayload = request.Method == HttpMethod.Get
+                          ? """{"post":{"id":7,"idea_id":42,"state":"draft","version":2,"draft":{"title":"Export filtered report","body_html":"<p>Download the selected rows.</p>","board_id":3,"assignee_id":5},"live":null}}"""
+                          : """{"post":{"id":7,"version":3,"draft":{"title":"Export filtered reports","body_html":"<p>Download the selected rows.</p>","board_id":null,"assignee_id":null}}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(postPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/posts", StringComparison.Ordinal))
+                  {
+                      string postPayload = request.Method == HttpMethod.Get
+                          ? """{"posts":[{"id":7,"state":"draft"}],"total_count":1,"pages":{}}"""
+                          : """{"post":{"id":7,"idea_id":42,"state":"draft"}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(postPayload, Encoding.UTF8, "application/json"),
                       });
                   }
 
