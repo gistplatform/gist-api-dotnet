@@ -940,6 +940,11 @@
       "name": "posts.change_status",
       "verb": "POST",
       "path": "/posts/:id/change_status"
+    },
+    {
+      "name": "news_items.shipping_preview",
+      "verb": "POST",
+      "path": "/news_centers/:news_center_id/news_items/shipping_preview"
     }
   ],
   "cases": [
@@ -1500,6 +1505,8 @@
     "RES-423",
     "RES-424",
     "RES-425",
-    "RES-426"
+    "RES-426",
+    "RES-427",
+    "RES-428"
   ]
 }

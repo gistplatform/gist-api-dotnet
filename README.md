@@ -130,6 +130,7 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `Insights.ExtractAsync`, `Insights.ExtractionAsync` | No: full workspace API key only (read-only keys get 403; OAuth tokens get 401) |
 | `Boards.ListAsync`, `Boards.FindAsync`, `Roadmap.ListAsync`, `Roadmap.FindAsync` | Yes (`read_ideas` scope; read-only API keys can read) |
 | `Posts.ListAsync`, `Posts.FindAsync`, `Posts.CreateAsync`, `Posts.UpdateAsync`, `Posts.PreviewAsync`, `Posts.PublishAsync`, `Posts.UnpublishAsync`, `Posts.StatusPreviewAsync`, `Posts.ChangeStatusAsync` | Yes (`publish_feedback` scope; read-only API keys get 403 even on GET) |
+| `NewsItems.ShippingPreviewAsync` | No: full workspace API key with publish access only (OAuth tokens get 401; read-only keys get 403) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
@@ -1441,9 +1442,23 @@ JsonElement? updatedNewsItem = await client.NewsItems.UpdateAsync(1, 4, new Dict
     },
 });
 JsonElement? deletedNewsItem = await client.NewsItems.DeleteAsync(1, 4);
+
+// Preview shipping ordered ideas in a news center by its slug ID without publishing.
+// Inspect the ordered changes without printing the review token.
+JsonElement? shippingPreview = await client.NewsItems.ShippingPreviewAsync(3, new Dictionary<string, object?>
+{
+    ["idea_ids"] = new[] { 42, 57 },
+    ["ship_posts_on_publish"] = false,
+});
+foreach (JsonElement change in shippingPreview!.Value.GetProperty("changes").EnumerateArray())
+{
+    Console.WriteLine(change.GetProperty("topic_id"));
+}
 ```
 
 News centers are not paginated. News item status transitions are server-validated (`draft`, `live`, `paused`); deletes return the whole `{"message": ...}` body. News operations are API key only.
+
+`NewsItems.ShippingPreviewAsync(newsCenterId, attributes)` posts the news center slug ID and the caller's flat attributes to `POST /news_centers/{news_center_id}/news_items/shipping_preview` with no query parameters and no news item ID, and unwraps the `preview` with `review`, ordered `changes` (each with `topic_id`, `idea`, `next_idea`, `post`, `next_post`, `state`, `live_title`, `can_update_both`, `notification`, `stops_release`, `shared_release` and unknown server fields). `idea_ids` is an ordered array of 1–20 distinct positive IDs sent unchanged; `ship_posts_on_publish` is optional, explicit `false` is preserved and omission stays omitted. The client performs no business validation of IDs, duplicates, counts, booleans or visibility, so malformed input returns `UnprocessableEntityException` (422 `invalid_record`, message `Invalid News shipping parameters`). `shipping_review` is rejected locally with `ArgumentException` before I/O without mutating the caller's dictionary and is never sent; the API also rejects other extra keys. The preview performs no write, creates or publishes no news item and makes no follow-up request; the POST retries 429 and pre-connection failures only and is never retried after an uncertain delivery, read timeout, reset or 5xx. It requires a full workspace API key with publish access: OAuth tokens get 401 `AuthenticationException`, read-only keys get 403 `PermissionException` with message `This API key is read only`, and missing, hidden or foreign resources get 404 `NotFoundException`. The SDK never logs credentials or review tokens.
 
 ## Ecommerce
 
@@ -1703,7 +1718,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (188 operations and 558 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (189 operations and 560 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 

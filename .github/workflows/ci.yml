@@ -664,6 +664,27 @@ jobs:
               throw new InvalidOperationException("Unexpected posts unpublish result");
           }
 
+          JsonElement? newsShippingPreview = await client.NewsItems.ShippingPreviewAsync(
+              3,
+              new Dictionary<string, object?>
+              {
+                  ["idea_ids"] = new[] { 42, 57 },
+                  ["ship_posts_on_publish"] = false,
+              });
+          if (newsShippingPreview is not JsonElement newsShippingPreviewBody
+              || newsShippingPreviewBody.GetProperty("review").GetString() != "shipping-review-token-3")
+          {
+              throw new InvalidOperationException("Unexpected news shipping preview result");
+          }
+
+          JsonElement[] newsShippingChanges = newsShippingPreviewBody.GetProperty("changes").EnumerateArray().ToArray();
+          if (newsShippingChanges.Length != 2
+              || newsShippingChanges[0].GetProperty("topic_id").GetInt32() != 42
+              || newsShippingChanges[1].GetProperty("topic_id").GetInt32() != 57)
+          {
+              throw new InvalidOperationException("Unexpected news shipping preview changes");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -888,6 +909,17 @@ jobs:
                       {
                           Content = new StringContent(
                               """{"post":{"id":9,"state":"unpublished","version":5}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/news_centers/3/news_items/shipping_preview", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"preview":{"review":"shipping-review-token-3","changes":[{"topic_id":42},{"topic_id":57}]}}""",
                               Encoding.UTF8,
                               "application/json"),
                       });
