@@ -740,6 +740,26 @@
       "name": "tickets.update",
       "verb": "PATCH",
       "path": "/tickets/:id"
+    },
+    {
+      "name": "tickets.messages",
+      "verb": "GET",
+      "path": "/tickets/:ticket_id/messages"
+    },
+    {
+      "name": "tickets.add_note",
+      "verb": "POST",
+      "path": "/tickets/:ticket_id/messages"
+    },
+    {
+      "name": "tickets.assign",
+      "verb": "PATCH",
+      "path": "/tickets/:ticket_id/assign"
+    },
+    {
+      "name": "tickets.change_status",
+      "verb": "PATCH",
+      "path": "/tickets/:ticket_id/status"
     }
   ],
   "cases": [
@@ -1220,6 +1240,14 @@
     "RES-343",
     "RES-344",
     "RES-345",
-    "RES-346"
+    "RES-346",
+    "RES-347",
+    "RES-348",
+    "RES-349",
+    "RES-350",
+    "RES-351",
+    "RES-352",
+    "RES-353",
+    "RES-354"
   ]
 }

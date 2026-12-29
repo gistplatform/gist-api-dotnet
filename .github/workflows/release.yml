@@ -428,6 +428,38 @@ jobs:
               throw new InvalidOperationException("Unexpected ticket update result");
           }
 
+          Page ticketMessages = await client.Tickets.MessagesAsync(
+              7,
+              new Dictionary<string, object?> { ["order_by"] = "created_at", ["order"] = "desc" });
+          if (ticketMessages.Count != 1 || ticketMessages[0].GetProperty("id").GetInt32() != 21)
+          {
+              throw new InvalidOperationException("Unexpected ticket messages result");
+          }
+
+          JsonElement? addedNote = await client.Tickets.AddNoteAsync(
+              7,
+              new Dictionary<string, object?> { ["teammate_id"] = 5, ["body"] = "Stock checked" });
+          if (addedNote is not JsonElement addedNoteBody || addedNoteBody.GetProperty("id").GetInt32() != 21)
+          {
+              throw new InvalidOperationException("Unexpected ticket note result");
+          }
+
+          JsonElement? assignedTicket = await client.Tickets.AssignAsync(
+              7,
+              new Dictionary<string, object?> { ["assignee_id"] = 5 });
+          if (assignedTicket is not JsonElement assignedTicketBody || assignedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket assign result");
+          }
+
+          JsonElement? statusTicket = await client.Tickets.ChangeStatusAsync(
+              7,
+              new Dictionary<string, object?> { ["state"] = "closed" });
+          if (statusTicket is not JsonElement statusTicketBody || statusTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket status result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -435,6 +467,26 @@ jobs:
               protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
               {
                   string path = request.RequestUri!.AbsolutePath;
+                  if (path.EndsWith("/tickets/7/messages", StringComparison.Ordinal))
+                  {
+                      string messagePayload = request.Method == HttpMethod.Get
+                          ? """{"messages":[{"id":21}],"pages":{}}"""
+                          : """{"message":{"id":21}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(messagePayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/tickets/7/assign", StringComparison.Ordinal)
+                      || path.EndsWith("/tickets/7/status", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent("""{"ticket":{"id":7}}""", Encoding.UTF8, "application/json"),
+                      });
+                  }
+
                   string payload = path.EndsWith("/article_redirects/8", StringComparison.Ordinal)
                       ? """{"redirect":{"id":8}}"""
                       : path.EndsWith("/help_center/contents", StringComparison.Ordinal)

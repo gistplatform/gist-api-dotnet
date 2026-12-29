@@ -116,8 +116,8 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `Events.ListAsync` | Yes |
 | `Tags` | Yes |
 | `Teams`, `Teammates` | Yes |
-| `TicketTypes`, `TicketStates`, ticket reads | Yes (`read_tickets` scope) |
-| `Tickets.CreateAsync`, `Tickets.UpdateAsync` | Yes (`write_tickets`; customer `CreateAsync` also requires `write_conversations`) |
+| `TicketTypes`, `TicketStates`, ticket reads (`ListAsync`, `FindAsync`, `SearchAsync`, `MessagesAsync`) | Yes (`read_tickets` scope) |
+| `Tickets.CreateAsync`, `Tickets.UpdateAsync`, `Tickets.AddNoteAsync`, `Tickets.AssignAsync`, `Tickets.ChangeStatusAsync` | Yes (`write_tickets`; customer `CreateAsync` also requires `write_conversations`) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
@@ -848,6 +848,53 @@ JsonElement? updatedTicket = await client.Tickets.UpdateAsync(7, new Dictionary<
     ["skip_notifications"] = false,
     ["from"] = new Dictionary<string, object?> { ["type"] = "teammate", ["teammate_id"] = 5 },
 });
+
+// List private notes on an internal ticket; paging and cursor filters are forwarded
+Page ticketMessages = await client.Tickets.MessagesAsync(7, new Dictionary<string, object?>
+{
+    ["page"] = 2,
+    ["per_page"] = 50,
+    ["order_by"] = "created_at",
+    ["order"] = "desc",
+});
+Page? nextTicketMessages = await ticketMessages.NextPageAsync();
+
+// Add a private note with a teammate or bot actor; message_type must stay a note
+JsonElement? addedNote = await client.Tickets.AddNoteAsync(7, new Dictionary<string, object?>
+{
+    ["teammate_id"] = 5,
+    ["body"] = "Stock checked",
+    ["message_type"] = "note",
+});
+
+// Assign a teammate, assign a team, or clear both with an explicit null assignee_id
+JsonElement? assignedTicket = await client.Tickets.AssignAsync(7, new Dictionary<string, object?>
+{
+    ["assignee_id"] = 5,
+    ["from"] = new Dictionary<string, object?> { ["type"] = "bot" },
+});
+JsonElement? teamTicket = await client.Tickets.AssignAsync(7, new Dictionary<string, object?>
+{
+    ["assignee_id"] = 9,
+    ["assignee_type"] = "team",
+});
+JsonElement? unassignedTicket = await client.Tickets.AssignAsync(7, new Dictionary<string, object?>
+{
+    ["assignee_id"] = null,
+});
+
+// Close a ticket or snooze it until an explicit Unix timestamp
+JsonElement? closedTicket = await client.Tickets.ChangeStatusAsync(7, new Dictionary<string, object?>
+{
+    ["state"] = "closed",
+    ["from"] = new Dictionary<string, object?> { ["type"] = "bot" },
+});
+JsonElement? snoozedTicket = await client.Tickets.ChangeStatusAsync(7, new Dictionary<string, object?>
+{
+    ["state"] = "snoozed",
+    ["snooze_until"] = 1_800_000_000,
+    ["email"] = "ada@example.com",
+});
 ```
 
 These read operations require the `read_tickets` OAuth scope or an API key (full or read-only). `TicketTypes.ListAsync` and `TicketStates.ListAsync` return single-page `Page` results with empty `Pages` and no next link; `TicketTypes.ListAsync` and `TicketTypes.FindAsync` accept `archived` in the query map (`true` selects archived types only, omitted selects active types, and an archived type raises `NotFoundException` on find). `TicketStates.ListAsync` includes archived states. `TicketTypes.FindAsync` and `Tickets.FindAsync` validate IDs locally before I/O and unwrap the `ticket_type`/`ticket` envelope. `Tickets.ListAsync` forwards `kind`, `page`, `per_page`, `sort`/`order_by`, `order` and `starting_after` without local business validation, treats `{"tickets":{}}` as an empty `Page`, and follows server `pages.next` links unchanged. Ascending `updated_at` cursors carry an opaque `.bound` microseconds suffix that `NextPageAsync` and `AutoPagingAsync` preserve verbatim through filters to the empty final page.
@@ -855,6 +902,8 @@ These read operations require the `read_tickets` OAuth scope or an API key (full
 `Tickets.SearchAsync(filterQuery, query)` sends `POST /tickets/search`. The JSON body always contains `filter_query`; `null` becomes `[]`, and caller dictionaries and arrays are never mutated. Paging and time options (`page`, `per_page` up to 150, `order`, `order_by`/`sort`, `starting_after`, `created_since`, `updated_since` as Unix seconds) go in the query string, and invalid values are forwarded to the server without local business validation. `NextPageAsync` and `AutoPagingAsync` re-POST the exact original serialized filter body snapshot to each server `pages.next` link (including query filters and the opaque `.bound` cursor suffix), even after callers mutate nested filter inputs; they never switch to GET, do not prefetch, stop when `pages.next` repeats, and end iteration on an empty `{"tickets":{}}` object. POST search is not retried after a 503. Search is permitted for OAuth tokens with `read_tickets`, full API keys, and read-only API keys because `POST /tickets/search` is allowlisted. An unavailable ticket workspace or a foreign, missing or malformed ticket/ticket type returns `NotFoundException` (404); invalid `filter_query` or pagination returns `BadRequestException` (400), missing credentials return `AuthenticationException` (401), insufficient permission returns `PermissionException` (403), and HTTP 200 error bodies raise `UnprocessableEntityException` retaining status 200.
 
 `Tickets.CreateAsync(attributes)` sends `POST /tickets` and unwraps the `ticket` envelope returned with HTTP 201. Customer creation accepts `ticket_type_id`, `title`, `contact` (exactly one of `id`, `user_id` or `email`) and a `message` with `body` and a contact or teammate `from`; internal creation instead accepts `conversation_id`, `team_assigned_id` and `teammate_assigned_id`, where omitting `team_assigned_id` inherits the type default and explicit `null` keeps no team. Both accept actor fields (`teammate_id`, `email` or a bot/teammate `from`) and the shared write fields including custom `fields` and `skip_notifications`. `Conversations.ConvertToTicketAsync(conversationId, attributes)` validates `conversationId` locally before I/O, sends `POST /conversations/{conversationId}/convert` and unwraps the HTTP 201 `ticket`. A duplicate conversion returns HTTP 409 as plain `ApiException` whose `Body` retains the existing `ticket`; the SDK never converts again automatically. `Tickets.UpdateAsync(id, attributes)` validates `id` locally, sends `PATCH /tickets/{id}` and unwraps the HTTP 200 `ticket`. Attributes are copied and passed through without new client business validation; nested custom fields, explicit `null` versus omitted keys and `skip_notifications: false` are preserved, and caller dictionaries are not mutated. Update accepts `ticket_type_id` and shared fields and leaves rejection of `contact`, `message`, `conversation_id`, `team_assigned_id` and `teammate_assigned_id` to the API's 422 response. Ticket writes require OAuth `write_tickets` (customer `CreateAsync` and `ConvertToTicketAsync` also require `write_conversations`) or a full API key; read-only keys fail with `PermissionException` (403), unavailable workspaces with `NotFoundException` (404) and validation errors with `UnprocessableEntityException` (422). Writes are never retried after an uncertain delivery, read timeout, reset or 5xx, and cancellation is propagated without retry.
+
+`Tickets.MessagesAsync(ticketId, query)` validates `ticketId` locally, sends `GET /tickets/{ticketId}/messages` and returns a `messages` page with `pages` metadata; it forwards paging, sort and cursor filters (`page`, `per_page`, `order_by`/`sort`, `order`, `starting_after`) without local business validation and follows server `pages.next` links verbatim, preserving opaque `.bound` suffixes. `Tickets.AddNoteAsync(ticketId, attributes)` sends `POST /tickets/{ticketId}/messages` and unwraps the `message` envelope; the actor may be `teammate_id`, `email` or a bot/teammate `from`, and `message_type` stays caller-supplied so the API rejects a public `reply` with 422 `internal_ticket_notes_only` and the note never becomes a customer conversation message. `Tickets.AssignAsync(ticketId, attributes)` sends `PATCH /tickets/{ticketId}/assign` and unwraps the `ticket`, including team assignment via `assignee_type: "team"` and explicit `assignee_id: null` to clear both assignments. `Tickets.ChangeStatusAsync(ticketId, attributes)` sends `PATCH /tickets/{ticketId}/status` and unwraps the `ticket`, preserving `snooze_until` for snoozed states. All four validate `ticketId` locally before I/O, copy attributes without mutating caller dictionaries, and treat internal tickets only: a customer ticket returns HTTP 422 `use_conversation` as `UnprocessableEntityException` without any conversation request. `MessagesAsync` requires `read_tickets` or an API key (full or read-only); `AddNoteAsync`, `AssignAsync` and `ChangeStatusAsync` require `write_tickets` or a full API key and fail 403 for read-only keys. Unavailable workspaces and missing, foreign or deleted tickets return `NotFoundException` (404), invalid input returns `UnprocessableEntityException` (422), and missing credentials return `AuthenticationException` (401). GET messages retry transient 502/503/504 and post-connect read failures, all four retry 429 and pre-connection failures, and writes are never retried after an uncertain delivery, read timeout, reset or 5xx; cancellation is propagated without retry.
 
 ## Assets
 
@@ -1159,7 +1208,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (148 operations and 478 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (152 operations and 486 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 

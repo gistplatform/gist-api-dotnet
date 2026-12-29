@@ -61,4 +61,68 @@ public sealed class TicketsResource
             envelope: "ticket",
             cancellationToken: cancellationToken);
     }
+
+    /// <summary>Lists private notes on an internal ticket with optional paging, sort and cursor filters.</summary>
+    public Task<Page> MessagesAsync(
+        object? ticketId,
+        IReadOnlyDictionary<string, object?>? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath(
+            "tickets",
+            GistClient.RequireId(ticketId, "ticket_id"),
+            "messages");
+        return _client.GetPageAsync(path, query, "messages", cancellationToken);
+    }
+
+    /// <summary>Adds a private note to an internal ticket.</summary>
+    public Task<JsonElement?> AddNoteAsync(
+        object? ticketId,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath(
+            "tickets",
+            GistClient.RequireId(ticketId, "ticket_id"),
+            "messages");
+        return _client.PostAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "message",
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Assigns an internal ticket to a teammate or team, or clears the assignment with a null assignee.</summary>
+    public Task<JsonElement?> AssignAsync(
+        object? ticketId,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath(
+            "tickets",
+            GistClient.RequireId(ticketId, "ticket_id"),
+            "assign");
+        return _client.PatchAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "ticket",
+            cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Changes an internal ticket's operational state.</summary>
+    public Task<JsonElement?> ChangeStatusAsync(
+        object? ticketId,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath(
+            "tickets",
+            GistClient.RequireId(ticketId, "ticket_id"),
+            "status");
+        return _client.PatchAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "ticket",
+            cancellationToken: cancellationToken);
+    }
 }
