@@ -1047,7 +1047,6 @@ JsonElement? linkedGitHub = await client.IdeaIssues.CreateAsync(42, new Dictiona
     ["identifier"] = "#8",
     ["github_revision"] = "gh-r1",
 });
-JsonElement? githubDestination = linkedGitHub?.GetProperty("github_destination");
 
 // Alternatives: Jira and external (app-N) links require explicit caller confirmation and the current revision.
 JsonElement? linkedJira = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
@@ -1076,16 +1075,27 @@ JsonElement? createdLinear = await client.IdeaIssues.CreateAsync(42, new Diction
 });
 
 // Alternative: create a GitHub issue using the returned github_destination strings.
-JsonElement? createdGitHub = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+if (issueLinks is JsonElement links &&
+    links.TryGetProperty("github_destination", out var githubDestination) &&
+    githubDestination.ValueKind == JsonValueKind.Object &&
+    githubDestination.TryGetProperty("repository", out var repository) &&
+    githubDestination.TryGetProperty("repository_id", out var repositoryId) &&
+    githubDestination.TryGetProperty("visibility", out var visibility) &&
+    repository.ValueKind == JsonValueKind.String &&
+    repositoryId.ValueKind == JsonValueKind.String &&
+    visibility.ValueKind == JsonValueKind.String)
 {
-    ["provider"] = "github",
-    ["title"] = "Export reports",
-    ["request_id"] = "gh-1",
-    ["confirm"] = true,
-    ["repository"] = githubDestination!.Value.GetProperty("repository").GetString(),
-    ["repository_id"] = githubDestination.Value.GetProperty("repository_id").GetString(),
-    ["visibility"] = githubDestination.Value.GetProperty("visibility").GetString(),
-});
+    JsonElement? createdGitHub = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+    {
+        ["provider"] = "github",
+        ["title"] = "Export reports",
+        ["request_id"] = "gh-1",
+        ["confirm"] = true,
+        ["repository"] = repository.GetString(),
+        ["repository_id"] = repositoryId.GetString(),
+        ["visibility"] = visibility.GetString(),
+    });
+}
 
 // Alternative: create a Jira issue with scalar string/number fields.
 JsonElement? createdJira = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
