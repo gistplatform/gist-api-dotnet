@@ -438,6 +438,49 @@ jobs:
               throw new InvalidOperationException("Unexpected idea issue create result");
           }
 
+          JsonElement? updatedIssue = await client.IdeaIssues.UpdateAsync(
+              42,
+              7,
+              new Dictionary<string, object?> { ["sync"] = false, ["confirm"] = true });
+          if (updatedIssue is not JsonElement updatedIssueBody
+              || updatedIssueBody.GetProperty("issues")[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected idea issue update result");
+          }
+
+          JsonElement? refreshedIssue = await client.IdeaIssues.RefreshAsync(42, 7);
+          if (refreshedIssue is not JsonElement refreshedIssueBody
+              || refreshedIssueBody.GetProperty("issues")[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected idea issue refresh result");
+          }
+
+          JsonElement? acceptedEvent = await client.IdeaIssues.StatusEventAsync(
+              42,
+              7,
+              new Dictionary<string, object?>
+              {
+                  ["delivery_id"] = "123e4567-e89b-12d3-a456-426614174000",
+                  ["timestamp"] = 1_800_000_000,
+                  ["external_id"] = "ext-7",
+                  ["state_type"] = "completed",
+              });
+          if (acceptedEvent is not JsonElement acceptedEventBody
+              || !acceptedEventBody.GetProperty("accepted").GetBoolean())
+          {
+              throw new InvalidOperationException("Unexpected idea issue status event result");
+          }
+
+          JsonElement? unlinkedIssue = await client.IdeaIssues.UnlinkAsync(
+              42,
+              7,
+              new Dictionary<string, object?> { ["confirm"] = true });
+          if (unlinkedIssue is not JsonElement unlinkedIssueBody
+              || unlinkedIssueBody.GetProperty("issues")[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected idea issue unlink result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -510,6 +553,29 @@ jobs:
                       {
                           Content = new StringContent(
                               """{"issues":[{"external_id":"ext-7","identifier":"ENG-7"}]}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/issues/7/status", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"accepted":true}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/issues/7/refresh", StringComparison.Ordinal)
+                      || path.EndsWith("/ideas/42/issues/7", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"issues":[{"id":7,"identifier":"ENG-7"}]}""",
                               Encoding.UTF8,
                               "application/json"),
                       });

@@ -77,6 +77,43 @@ public sealed class IdeaIssuesTests
         Assert.Equal(body, request.BodyText);
     }
 
+    private static void AssertBodylessRequest(
+        RecordedRequest request,
+        HttpMethod method,
+        string url,
+        string token = "tok")
+    {
+        Assert.Equal(method, request.Method);
+        Assert.Equal(url, request.Url);
+        Assert.Equal($"Bearer {token}", request.Header("Authorization"));
+        Assert.Equal("application/json", request.Header("Accept"));
+        Assert.Null(request.Header("Content-Type"));
+        Assert.Null(request.ContentHeader("Content-Type"));
+        Assert.Empty(request.Body);
+    }
+
+    private static void AssertUpdatedListResult(JsonElement? result)
+    {
+        Assert.Equal(UpdatedListJson, result!.Value.GetRawText());
+        Assert.Equal(ProviderSummaryJson, result.Value.GetProperty("providers")[0].GetRawText());
+        Assert.Equal(GitHubDestinationJson, result.Value.GetProperty("github_destination").GetRawText());
+        Assert.Equal(JiraDestinationJson, result.Value.GetProperty("jira_destination").GetRawText());
+        Assert.Equal("kept", result.Value.GetProperty("extra").GetString());
+        Assert.False(result.Value.TryGetProperty("next_page", out _));
+    }
+
+    private const string StatusEventJson =
+        """{"delivery_id":"123e4567-e89b-12d3-a456-426614174000","timestamp":1800000000,"external_id":"ext-7","state_type":"completed"}""";
+
+    private static Dictionary<string, object?> StatusEventAttributes(string externalId = "ext-7")
+        => new()
+        {
+            ["delivery_id"] = "123e4567-e89b-12d3-a456-426614174000",
+            ["timestamp"] = 1_800_000_000,
+            ["external_id"] = externalId,
+            ["state_type"] = "completed",
+        };
+
     [Fact]
     [Trait("Operation", "idea_issues.list")]
     [Trait("Case", "RES-375")]
@@ -385,6 +422,533 @@ public sealed class IdeaIssuesTests
     }
 
     [Fact]
+    [Trait("Operation", "idea_issues.update")]
+    [Trait("Case", "RES-381")]
+    public async Task UpdatePatchesSyncFalseWithExplicitConfirmationAndReturnsWholeUpdatedListResult()
+    {
+        const string url = "https://api.getgist.com/ideas/42/issues/7";
+        var attributes = new Dictionary<string, object?>
+        {
+            ["sync"] = false,
+            ["confirm"] = true,
+        };
+        var handler = new MockHttpHandler().EnqueueResponse(HttpStatusCode.OK, UpdatedListJson);
+        using var scope = Scope(handler);
+
+        JsonElement? result = await scope.Client.IdeaIssues.UpdateAsync(42, 7, attributes);
+
+        AssertUpdatedListResult(result);
+        Assert.Equal(2, attributes.Count);
+        Assert.Equal(false, attributes["sync"]);
+        Assert.Equal(true, attributes["confirm"]);
+        AssertJsonRequest(
+            Assert.Single(handler.Requests),
+            HttpMethod.Patch,
+            url,
+            """{"sync":false,"confirm":true}""");
+        Assert.DoesNotContain(handler.Requests, request => request.Method == HttpMethod.Get);
+    }
+
+    [Fact]
+    [Trait("Operation", "idea_issues.update")]
+    [Trait("Case", "RES-382")]
+    public async Task UpdateMapsMissingPermissionAndReadOnlyRefusalsWithoutRetrying()
+    {
+        const string readOnlyUrl = "https://api.getgist.com/ideas/42/issues/7";
+        const string deniedUrl = "https://api.getgist.com/ideas/43/issues/7";
+        const string body = """{"sync":true,"confirm":true}""";
+        const string readOnlyBody =
+            """{"errors":[{"code":"action_forbidden","message":"This API key is read only"}]}""";
+        const string forbiddenBody =
+            """{"errors":[{"code":"action_forbidden","message":"Feedback access denied"}]}""";
+        var handler = new MockHttpHandler()
+            .EnqueueResponse(HttpStatusCode.Forbidden, readOnlyBody)
+            .EnqueueResponse(HttpStatusCode.Forbidden, forbiddenBody);
+        var hooks = new TestHooks();
+        var options = new GistClientOptions { MaxRetries = 2 };
+        using var readOnlyScope = Scope(handler, options, hooks, "sk-gist-read-only");
+        using var scope = Scope(handler, options, hooks);
+
+        PermissionException readOnly = await Assert.ThrowsAsync<PermissionException>(
+            () => readOnlyScope.Client.IdeaIssues.UpdateAsync(42, 7, new Dictionary<string, object?>
+            {
+                ["sync"] = true,
+                ["confirm"] = true,
+            }));
+        PermissionException denied = await Assert.ThrowsAsync<PermissionException>(
+            () => scope.Client.IdeaIssues.UpdateAsync(43, 7, new Dictionary<string, object?>
+            {
+                ["sync"] = true,
+                ["confirm"] = true,
+            }));
+
+        Assert.Equal(403, readOnly.Status);
+        Assert.Equal("action_forbidden", readOnly.Code);
+        Assert.Equal("This API key is read only", readOnly.Message);
+        Assert.Equal(403, denied.Status);
+        Assert.Equal("action_forbidden", denied.Code);
+        Assert.Equal("Feedback access denied", denied.Message);
+        Assert.Equal(2, handler.Requests.Count);
+        AssertJsonRequest(handler.Requests[0], HttpMethod.Patch, readOnlyUrl, body, "sk-gist-read-only");
+        AssertJsonRequest(handler.Requests[1], HttpMethod.Patch, deniedUrl, body);
+        Assert.Empty(hooks.Pauses);
+    }
+
+    [Fact]
+    [Trait("Operation", "idea_issues.refresh")]
+    [Trait("Case", "RES-383")]
+    public async Task RefreshPostsNoAttributesAndReturnsWholeUpdatedListResult()
+    {
+        const string url = "https://api.getgist.com/ideas/42/issues/7/refresh";
+        var handler = new MockHttpHandler().EnqueueResponse(HttpStatusCode.OK, UpdatedListJson);
+        using var scope = Scope(handler);
+
+        JsonElement? result = await scope.Client.IdeaIssues.RefreshAsync(42, 7);
+
+        AssertUpdatedListResult(result);
+        RecordedRequest request = Assert.Single(handler.Requests);
+        AssertBodylessRequest(request, HttpMethod.Post, url);
+        Assert.DoesNotContain("?", request.Url, StringComparison.Ordinal);
+        Assert.DoesNotContain(handler.Requests, item => item.Method == HttpMethod.Get);
+    }
+
+    [Fact]
+    [Trait("Operation", "idea_issues.refresh")]
+    [Trait("Case", "RES-384")]
+    public async Task RefreshMakesOnePostAndSurfacesProvider503WithoutRetry()
+    {
+        const string url = "https://api.getgist.com/ideas/42/issues/8/refresh";
+        const string unavailableBody =
+            """{"errors":[{"code":"service_unavailable","message":"The issue provider is temporarily unavailable"}]}""";
+        var handler = new MockHttpHandler().EnqueueResponse(HttpStatusCode.ServiceUnavailable, unavailableBody);
+        var hooks = new TestHooks();
+        using var scope = Scope(handler, new GistClientOptions { MaxRetries = 2 }, hooks);
+
+        ServerException error = await Assert.ThrowsAsync<ServerException>(
+            () => scope.Client.IdeaIssues.RefreshAsync(42, 8));
+
+        Assert.Equal(503, error.Status);
+        Assert.Equal("service_unavailable", error.Code);
+        Assert.Equal("The issue provider is temporarily unavailable", error.Message);
+        AssertBodylessRequest(Assert.Single(handler.Requests), HttpMethod.Post, url);
+        Assert.Empty(hooks.Pauses);
+    }
+
+    [Fact]
+    [Trait("Operation", "idea_issues.status_event")]
+    [Trait("Case", "RES-385")]
+    public async Task StatusEventPostsCallerEventAndReturnsWholeAcceptedBody()
+    {
+        const string url = "https://api.getgist.com/ideas/42/issues/7/status";
+        const string body = """{"accepted":true,"detail":"kept"}""";
+        var attributes = StatusEventAttributes();
+        var handler = new MockHttpHandler().EnqueueResponse(HttpStatusCode.OK, body);
+        using var scope = Scope(handler, token: "oauth-provider-27");
+
+        JsonElement? result = await scope.Client.IdeaIssues.StatusEventAsync(42, 7, attributes);
+
+        Assert.Equal(body, result!.Value.GetRawText());
+        Assert.Equal(JsonValueKind.Object, result.Value.ValueKind);
+        Assert.True(result.Value.GetProperty("accepted").GetBoolean());
+        Assert.Equal("kept", result.Value.GetProperty("detail").GetString());
+        Assert.False(result.Value.TryGetProperty("next_page", out _));
+        Assert.Equal(4, attributes.Count);
+        Assert.Equal("123e4567-e89b-12d3-a456-426614174000", attributes["delivery_id"]);
+        Assert.Equal(1_800_000_000, attributes["timestamp"]);
+        Assert.Equal("ext-7", attributes["external_id"]);
+        Assert.Equal("completed", attributes["state_type"]);
+        AssertJsonRequest(
+            Assert.Single(handler.Requests),
+            HttpMethod.Post,
+            url,
+            StatusEventJson,
+            "oauth-provider-27");
+        Assert.DoesNotContain(handler.Requests, request => request.Method == HttpMethod.Get);
+    }
+
+    [Fact]
+    [Trait("Operation", "idea_issues.status_event")]
+    [Trait("Case", "RES-386")]
+    public async Task StatusEventPreservesFixedDeliveryInputForDuplicatesAndSeparatesWorkspaceOtherOAuthAndMatchingGrants()
+    {
+        const string acceptedUrl = "https://api.getgist.com/ideas/42/issues/7/status";
+        const string workspaceUrl = "https://api.getgist.com/ideas/43/issues/7/status";
+        const string otherUrl = "https://api.getgist.com/ideas/44/issues/7/status";
+        const string acceptedBody = """{"accepted":true}""";
+        const string forbiddenBody =
+            """{"errors":[{"code":"action_forbidden","message":"Feedback access denied"}]}""";
+        var attributes = StatusEventAttributes();
+        var expectedOriginal = new Dictionary<string, object?>(attributes, StringComparer.Ordinal);
+        var providerHandler = new MockHttpHandler()
+            .EnqueueResponse(HttpStatusCode.OK, acceptedBody)
+            .EnqueueResponse(HttpStatusCode.OK, acceptedBody);
+        var workspaceHandler = new MockHttpHandler().EnqueueResponse(HttpStatusCode.Forbidden, forbiddenBody);
+        var otherHandler = new MockHttpHandler().EnqueueResponse(HttpStatusCode.Forbidden, forbiddenBody);
+        var hooks = new TestHooks();
+        var options = new GistClientOptions { MaxRetries = 2 };
+        using var providerScope = Scope(providerHandler, options, hooks, "oauth-provider-27");
+        using var workspaceScope = Scope(workspaceHandler, options, hooks);
+        using var otherScope = Scope(otherHandler, options, hooks, "oauth-other-app");
+
+        JsonElement? first = await providerScope.Client.IdeaIssues.StatusEventAsync(42, 7, attributes);
+        JsonElement? second = await providerScope.Client.IdeaIssues.StatusEventAsync(42, 7, attributes);
+        PermissionException workspaceError = await Assert.ThrowsAsync<PermissionException>(
+            () => workspaceScope.Client.IdeaIssues.StatusEventAsync(43, 7, attributes));
+        PermissionException otherError = await Assert.ThrowsAsync<PermissionException>(
+            () => otherScope.Client.IdeaIssues.StatusEventAsync(44, 7, attributes));
+
+        Assert.Equal(acceptedBody, first!.Value.GetRawText());
+        Assert.Equal(acceptedBody, second!.Value.GetRawText());
+        Assert.Equal(403, workspaceError.Status);
+        Assert.Equal("action_forbidden", workspaceError.Code);
+        Assert.Equal("Feedback access denied", workspaceError.Message);
+        Assert.Equal(403, otherError.Status);
+        Assert.Equal("action_forbidden", otherError.Code);
+        Assert.Equal("Feedback access denied", otherError.Message);
+        Assert.Equal(expectedOriginal.Count, attributes.Count);
+        foreach ((string key, object? value) in expectedOriginal)
+        {
+            Assert.Equal(value, attributes[key]);
+        }
+
+        Assert.Equal(2, providerHandler.Requests.Count);
+        AssertJsonRequest(providerHandler.Requests[0], HttpMethod.Post, acceptedUrl, StatusEventJson, "oauth-provider-27");
+        AssertJsonRequest(providerHandler.Requests[1], HttpMethod.Post, acceptedUrl, StatusEventJson, "oauth-provider-27");
+        AssertJsonRequest(Assert.Single(workspaceHandler.Requests), HttpMethod.Post, workspaceUrl, StatusEventJson);
+        AssertJsonRequest(
+            Assert.Single(otherHandler.Requests),
+            HttpMethod.Post,
+            otherUrl,
+            StatusEventJson,
+            "oauth-other-app");
+        Assert.All(
+            providerHandler.Requests.Concat(workspaceHandler.Requests).Concat(otherHandler.Requests),
+            request =>
+            {
+                Assert.NotEqual(HttpMethod.Get, request.Method);
+                Assert.DoesNotContain("?", request.Url, StringComparison.Ordinal);
+            });
+        Assert.Empty(hooks.Pauses);
+    }
+
+    [Fact]
+    [Trait("Operation", "idea_issues.unlink")]
+    [Trait("Case", "RES-387")]
+    public async Task UnlinkSendsConfirmInDeleteJsonBodyAndReturnsWholeUpdatedListResult()
+    {
+        const string url = "https://api.getgist.com/ideas/42/issues/7";
+        var attributes = new Dictionary<string, object?> { ["confirm"] = true };
+        var handler = new MockHttpHandler().EnqueueResponse(HttpStatusCode.OK, UpdatedListJson);
+        using var scope = Scope(handler);
+
+        JsonElement? result = await scope.Client.IdeaIssues.UnlinkAsync(42, 7, attributes);
+
+        AssertUpdatedListResult(result);
+        Assert.Single(attributes);
+        Assert.Equal(true, attributes["confirm"]);
+        RecordedRequest request = Assert.Single(handler.Requests);
+        AssertJsonRequest(request, HttpMethod.Delete, url, """{"confirm":true}""");
+        Assert.DoesNotContain("?", request.Url, StringComparison.Ordinal);
+        Assert.DoesNotContain(handler.Requests, item => item.Method == HttpMethod.Get);
+    }
+
+    [Fact]
+    [Trait("Operation", "idea_issues.unlink")]
+    [Trait("Case", "RES-388")]
+    public async Task UnlinkKeepsConfirmationInDeleteBodyAndSurfacesServerValidationWithoutLocalInference()
+    {
+        const string explicitUrl = "https://api.getgist.com/ideas/42/issues/8";
+        const string omittedUrl = "https://api.getgist.com/ideas/42/issues/9";
+        const string invalidBody =
+            """{"errors":[{"code":"invalid_record","message":"Invalid Feedback parameters"}]}""";
+        var attributes = new Dictionary<string, object?> { ["confirm"] = false };
+        var handler = new MockHttpHandler()
+            .EnqueueResponse(HttpStatusCode.UnprocessableEntity, invalidBody)
+            .EnqueueResponse(HttpStatusCode.UnprocessableEntity, invalidBody);
+        var hooks = new TestHooks();
+        using var scope = Scope(handler, new GistClientOptions { MaxRetries = 2 }, hooks);
+
+        UnprocessableEntityException explicitError = await Assert.ThrowsAsync<UnprocessableEntityException>(
+            () => scope.Client.IdeaIssues.UnlinkAsync(42, 8, attributes));
+        UnprocessableEntityException omittedError = await Assert.ThrowsAsync<UnprocessableEntityException>(
+            () => scope.Client.IdeaIssues.UnlinkAsync(42, 9));
+
+        Assert.Equal(422, explicitError.Status);
+        Assert.Equal("invalid_record", explicitError.Code);
+        Assert.Equal("Invalid Feedback parameters", explicitError.Message);
+        Assert.Equal(422, omittedError.Status);
+        Assert.Equal("invalid_record", omittedError.Code);
+        Assert.Equal("Invalid Feedback parameters", omittedError.Message);
+        Assert.Single(attributes);
+        Assert.Equal(false, attributes["confirm"]);
+        Assert.Equal(2, handler.Requests.Count);
+        AssertJsonRequest(handler.Requests[0], HttpMethod.Delete, explicitUrl, """{"confirm":false}""");
+        AssertJsonRequest(handler.Requests[1], HttpMethod.Delete, omittedUrl, "{}");
+        Assert.All(handler.Requests, request => Assert.DoesNotContain("?", request.Url, StringComparison.Ordinal));
+        Assert.Empty(hooks.Pauses);
+    }
+
+    [Fact]
+    public async Task IdeaIssueMutationPathsIndependentlyValidateAndEncodeBothSegmentsOnce()
+    {
+        const string idea = "proj/42 +@";
+        const string issue = "7.8/x";
+        const string baseUrl = "https://api.getgist.com/ideas/proj%2F42%20%2B%40/issues/7%2E8%2Fx";
+        var eventAttributes = StatusEventAttributes();
+        var handler = new MockHttpHandler()
+            .EnqueueResponse(HttpStatusCode.OK, """{"issues":[]}""")
+            .EnqueueResponse(HttpStatusCode.OK, """{"issues":[]}""")
+            .EnqueueResponse(HttpStatusCode.OK, """{"accepted":true}""")
+            .EnqueueResponse(HttpStatusCode.OK, """{"issues":[]}""");
+        using var scope = Scope(handler);
+
+        JsonElement? updated = await scope.Client.IdeaIssues.UpdateAsync(
+            idea,
+            issue,
+            new Dictionary<string, object?> { ["sync"] = false, ["confirm"] = true });
+        JsonElement? refreshed = await scope.Client.IdeaIssues.RefreshAsync(idea, issue);
+        JsonElement? accepted = await scope.Client.IdeaIssues.StatusEventAsync(idea, issue, eventAttributes);
+        JsonElement? unlinked = await scope.Client.IdeaIssues.UnlinkAsync(
+            idea,
+            issue,
+            new Dictionary<string, object?> { ["confirm"] = true });
+
+        Assert.Equal("""{"issues":[]}""", updated!.Value.GetRawText());
+        Assert.Equal("""{"issues":[]}""", refreshed!.Value.GetRawText());
+        Assert.Equal("""{"accepted":true}""", accepted!.Value.GetRawText());
+        Assert.Equal("""{"issues":[]}""", unlinked!.Value.GetRawText());
+        Assert.Equal(4, handler.Requests.Count);
+        AssertJsonRequest(handler.Requests[0], HttpMethod.Patch, baseUrl, """{"sync":false,"confirm":true}""");
+        AssertBodylessRequest(handler.Requests[1], HttpMethod.Post, baseUrl + "/refresh");
+        AssertJsonRequest(handler.Requests[2], HttpMethod.Post, baseUrl + "/status", StatusEventJson);
+        AssertJsonRequest(handler.Requests[3], HttpMethod.Delete, baseUrl, """{"confirm":true}""");
+        Assert.All(handler.Requests, request => Assert.DoesNotContain("?", request.Url, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task IdeaIssueMutationsMapPermissionsValidationNotFoundConflictAndHttp200Errors()
+    {
+        const string readOnlyBody =
+            """{"errors":[{"code":"action_forbidden","message":"This API key is read only"}]}""";
+        const string forbiddenBody =
+            """{"errors":[{"code":"action_forbidden","message":"Feedback access denied"}]}""";
+        const string invalidBody =
+            """{"errors":[{"code":"invalid_record","message":"Invalid Feedback parameters"}]}""";
+        const string conflictBody =
+            """{"errors":[{"code":"not_valid","field":"issue","value":null,"message":"Check the linked issues and request ID"}]}""";
+        const string notFoundBody =
+            """{"errors":[{"code":"not_found","field":null,"value":null,"message":"Couldn't find IdeaIssue"}]}""";
+        const string sharedErrorsBody = """{"errors":["Something went wrong. Please try again later."]}""";
+        var invalidUpdateAttributes = new Dictionary<string, object?>
+        {
+            ["sync"] = "no",
+            ["confirm"] = false,
+        };
+        var invalidEventAttributes = new Dictionary<string, object?>
+        {
+            ["delivery_id"] = "not-a-uuid",
+            ["timestamp"] = "now",
+            ["external_id"] = "ext-7",
+            ["state_type"] = "completed",
+        };
+        var validEventAttributes = StatusEventAttributes();
+        var handler = new MockHttpHandler()
+            .EnqueueResponse(HttpStatusCode.Forbidden, readOnlyBody)
+            .EnqueueResponse(HttpStatusCode.Forbidden, readOnlyBody)
+            .EnqueueResponse(HttpStatusCode.Forbidden, forbiddenBody)
+            .EnqueueResponse(HttpStatusCode.UnprocessableEntity, invalidBody)
+            .EnqueueResponse(HttpStatusCode.UnprocessableEntity, invalidBody)
+            .EnqueueResponse(HttpStatusCode.Conflict, conflictBody)
+            .EnqueueResponse(HttpStatusCode.NotFound, notFoundBody)
+            .EnqueueResponse(HttpStatusCode.OK, sharedErrorsBody)
+            .EnqueueResponse(HttpStatusCode.OK, sharedErrorsBody);
+        var hooks = new TestHooks();
+        var options = new GistClientOptions { MaxRetries = 2 };
+        using var readOnlyScope = Scope(handler, options, hooks, "sk-gist-read-only");
+        using var providerScope = Scope(handler, options, hooks, "oauth-provider-27");
+        using var oauthWriteScope = Scope(handler, options, hooks, "oauth-write-ideas");
+        using var scope = Scope(handler, options, hooks);
+
+        PermissionException readOnlyRefresh = await Assert.ThrowsAsync<PermissionException>(
+            () => readOnlyScope.Client.IdeaIssues.RefreshAsync(42, 7));
+        PermissionException readOnlyUnlink = await Assert.ThrowsAsync<PermissionException>(
+            () => readOnlyScope.Client.IdeaIssues.UnlinkAsync(
+                42,
+                7,
+                new Dictionary<string, object?> { ["confirm"] = true }));
+        PermissionException oauthRefresh = await Assert.ThrowsAsync<PermissionException>(
+            () => oauthWriteScope.Client.IdeaIssues.RefreshAsync(43, 7));
+        UnprocessableEntityException invalidUpdate = await Assert.ThrowsAsync<UnprocessableEntityException>(
+            () => scope.Client.IdeaIssues.UpdateAsync(44, 7, invalidUpdateAttributes));
+        UnprocessableEntityException invalidEvent = await Assert.ThrowsAsync<UnprocessableEntityException>(
+            () => providerScope.Client.IdeaIssues.StatusEventAsync(45, 7, invalidEventAttributes));
+        ApiException conflict = await Assert.ThrowsAsync<ApiException>(
+            () => scope.Client.IdeaIssues.RefreshAsync(46, 7));
+        NotFoundException missing = await Assert.ThrowsAsync<NotFoundException>(
+            () => scope.Client.IdeaIssues.RefreshAsync(47, 7));
+        UnprocessableEntityException update200 = await Assert.ThrowsAsync<UnprocessableEntityException>(
+            () => scope.Client.IdeaIssues.UpdateAsync(
+                48,
+                7,
+                new Dictionary<string, object?> { ["sync"] = false, ["confirm"] = true }));
+        UnprocessableEntityException event200 = await Assert.ThrowsAsync<UnprocessableEntityException>(
+            () => providerScope.Client.IdeaIssues.StatusEventAsync(49, 7, validEventAttributes));
+
+        Assert.Equal(403, readOnlyRefresh.Status);
+        Assert.Equal("action_forbidden", readOnlyRefresh.Code);
+        Assert.Equal("This API key is read only", readOnlyRefresh.Message);
+        Assert.Equal(403, readOnlyUnlink.Status);
+        Assert.Equal("This API key is read only", readOnlyUnlink.Message);
+        Assert.Equal(403, oauthRefresh.Status);
+        Assert.Equal("action_forbidden", oauthRefresh.Code);
+        Assert.Equal("Feedback access denied", oauthRefresh.Message);
+        Assert.Equal(422, invalidUpdate.Status);
+        Assert.Equal("invalid_record", invalidUpdate.Code);
+        Assert.Equal("Invalid Feedback parameters", invalidUpdate.Message);
+        Assert.Equal(2, invalidUpdateAttributes.Count);
+        Assert.Equal("no", invalidUpdateAttributes["sync"]);
+        Assert.Equal(false, invalidUpdateAttributes["confirm"]);
+        Assert.Equal(422, invalidEvent.Status);
+        Assert.Equal("invalid_record", invalidEvent.Code);
+        Assert.Equal("Invalid Feedback parameters", invalidEvent.Message);
+        Assert.Equal(4, invalidEventAttributes.Count);
+        Assert.Equal("not-a-uuid", invalidEventAttributes["delivery_id"]);
+        Assert.Equal("now", invalidEventAttributes["timestamp"]);
+        Assert.Equal("ext-7", invalidEventAttributes["external_id"]);
+        Assert.Equal("completed", invalidEventAttributes["state_type"]);
+        Assert.Equal(typeof(ApiException), conflict.GetType());
+        Assert.Equal(409, conflict.Status);
+        Assert.Equal("not_valid", conflict.Code);
+        Assert.Equal("Check the linked issues and request ID", conflict.Message);
+        Assert.Equal("issue", Assert.Single(conflict.Errors).GetProperty("field").GetString());
+        Assert.Equal(404, missing.Status);
+        Assert.Equal("not_found", missing.Code);
+        Assert.Equal("Couldn't find IdeaIssue", missing.Message);
+        Assert.Equal(200, update200.Status);
+        Assert.Equal("Something went wrong. Please try again later.", update200.Message);
+        Assert.Equal(200, event200.Status);
+        Assert.Equal("Something went wrong. Please try again later.", event200.Message);
+        Assert.Equal(9, handler.Requests.Count);
+        AssertBodylessRequest(handler.Requests[0], HttpMethod.Post, "https://api.getgist.com/ideas/42/issues/7/refresh", "sk-gist-read-only");
+        AssertJsonRequest(
+            handler.Requests[1],
+            HttpMethod.Delete,
+            "https://api.getgist.com/ideas/42/issues/7",
+            """{"confirm":true}""",
+            "sk-gist-read-only");
+        AssertBodylessRequest(handler.Requests[2], HttpMethod.Post, "https://api.getgist.com/ideas/43/issues/7/refresh", "oauth-write-ideas");
+        AssertJsonRequest(
+            handler.Requests[3],
+            HttpMethod.Patch,
+            "https://api.getgist.com/ideas/44/issues/7",
+            """{"sync":"no","confirm":false}""");
+        AssertJsonRequest(
+            handler.Requests[4],
+            HttpMethod.Post,
+            "https://api.getgist.com/ideas/45/issues/7/status",
+            """{"delivery_id":"not-a-uuid","timestamp":"now","external_id":"ext-7","state_type":"completed"}""",
+            "oauth-provider-27");
+        AssertBodylessRequest(handler.Requests[5], HttpMethod.Post, "https://api.getgist.com/ideas/46/issues/7/refresh");
+        AssertBodylessRequest(handler.Requests[6], HttpMethod.Post, "https://api.getgist.com/ideas/47/issues/7/refresh");
+        AssertJsonRequest(
+            handler.Requests[7],
+            HttpMethod.Patch,
+            "https://api.getgist.com/ideas/48/issues/7",
+            """{"sync":false,"confirm":true}""");
+        AssertJsonRequest(
+            handler.Requests[8],
+            HttpMethod.Post,
+            "https://api.getgist.com/ideas/49/issues/7/status",
+            StatusEventJson,
+            "oauth-provider-27");
+        Assert.All(handler.Requests, request => Assert.DoesNotContain("?", request.Url, StringComparison.Ordinal));
+        Assert.Empty(hooks.Pauses);
+    }
+
+    [Fact]
+    public async Task IdeaIssueSyncWritesRetry429WithIdenticalBodiesAndNeverReplayUncertainWrites()
+    {
+        const string unavailableBody = """{"status":"error","errors":"Unavailable"}""";
+        const string rateLimitBody = """{"message":"Too many requests"}""";
+        string failedEventJson = StatusEventJson.Replace("\"ext-7\"", "\"ext-9\"", StringComparison.Ordinal);
+        var eventAttributes = StatusEventAttributes();
+        var failedEventAttributes = StatusEventAttributes("ext-9");
+        var handler = new MockHttpHandler()
+            .EnqueueResponse(HttpStatusCode.TooManyRequests, rateLimitBody)
+            .EnqueueResponse(HttpStatusCode.OK, UpdatedListJson)
+            .EnqueueResponse(HttpStatusCode.TooManyRequests, rateLimitBody)
+            .EnqueueResponse(HttpStatusCode.OK, UpdatedListJson)
+            .EnqueueResponse(HttpStatusCode.TooManyRequests, rateLimitBody)
+            .EnqueueResponse(HttpStatusCode.OK, """{"accepted":true}""")
+            .EnqueueResponse(HttpStatusCode.TooManyRequests, rateLimitBody)
+            .EnqueueResponse(HttpStatusCode.OK, UpdatedListJson)
+            .EnqueueResponse(HttpStatusCode.ServiceUnavailable, unavailableBody)
+            .EnqueueException(() => new TimeoutException("read timeout"))
+            .EnqueueResponse(HttpStatusCode.ServiceUnavailable, unavailableBody)
+            .EnqueueException(() => new TimeoutException("read timeout"));
+        var hooks = new TestHooks();
+        var options = new GistClientOptions { MaxRetries = 2 };
+        using var scope = Scope(handler, options, hooks);
+        using var providerScope = Scope(handler, options, hooks, "oauth-provider-27");
+
+        JsonElement? updated = await scope.Client.IdeaIssues.UpdateAsync(
+            42,
+            7,
+            new Dictionary<string, object?> { ["sync"] = false, ["confirm"] = true });
+        JsonElement? refreshed = await scope.Client.IdeaIssues.RefreshAsync(42, 7);
+        JsonElement? accepted = await providerScope.Client.IdeaIssues.StatusEventAsync(42, 7, eventAttributes);
+        JsonElement? unlinked = await scope.Client.IdeaIssues.UnlinkAsync(
+            42,
+            8,
+            new Dictionary<string, object?> { ["confirm"] = true });
+        ServerException failedUpdate = await Assert.ThrowsAsync<ServerException>(
+            () => scope.Client.IdeaIssues.UpdateAsync(
+                42,
+                9,
+                new Dictionary<string, object?> { ["sync"] = true, ["confirm"] = true }));
+        ConnectionException timedOutRefresh = await Assert.ThrowsAsync<ConnectionException>(
+            () => scope.Client.IdeaIssues.RefreshAsync(42, 9));
+        ServerException failedEvent = await Assert.ThrowsAsync<ServerException>(
+            () => providerScope.Client.IdeaIssues.StatusEventAsync(42, 9, failedEventAttributes));
+        ConnectionException timedOutUnlink = await Assert.ThrowsAsync<ConnectionException>(
+            () => scope.Client.IdeaIssues.UnlinkAsync(
+                42,
+                10,
+                new Dictionary<string, object?> { ["confirm"] = true }));
+
+        AssertUpdatedListResult(updated);
+        AssertUpdatedListResult(refreshed);
+        Assert.Equal("""{"accepted":true}""", accepted!.Value.GetRawText());
+        AssertUpdatedListResult(unlinked);
+        Assert.Equal(503, failedUpdate.Status);
+        Assert.Equal("Unavailable", failedUpdate.Message);
+        Assert.IsType<TimeoutException>(timedOutRefresh.InnerException);
+        Assert.Equal(503, failedEvent.Status);
+        Assert.Equal("Unavailable", failedEvent.Message);
+        Assert.IsType<TimeoutException>(timedOutUnlink.InnerException);
+        Assert.Equal(4, eventAttributes.Count);
+        Assert.Equal("ext-7", eventAttributes["external_id"]);
+        Assert.Equal(4, failedEventAttributes.Count);
+        Assert.Equal("ext-9", failedEventAttributes["external_id"]);
+        Assert.Equal(12, handler.Requests.Count);
+        AssertJsonRequest(handler.Requests[0], HttpMethod.Patch, "https://api.getgist.com/ideas/42/issues/7", """{"sync":false,"confirm":true}""");
+        AssertJsonRequest(handler.Requests[1], HttpMethod.Patch, "https://api.getgist.com/ideas/42/issues/7", """{"sync":false,"confirm":true}""");
+        AssertBodylessRequest(handler.Requests[2], HttpMethod.Post, "https://api.getgist.com/ideas/42/issues/7/refresh");
+        AssertBodylessRequest(handler.Requests[3], HttpMethod.Post, "https://api.getgist.com/ideas/42/issues/7/refresh");
+        AssertJsonRequest(handler.Requests[4], HttpMethod.Post, "https://api.getgist.com/ideas/42/issues/7/status", StatusEventJson, "oauth-provider-27");
+        AssertJsonRequest(handler.Requests[5], HttpMethod.Post, "https://api.getgist.com/ideas/42/issues/7/status", StatusEventJson, "oauth-provider-27");
+        AssertJsonRequest(handler.Requests[6], HttpMethod.Delete, "https://api.getgist.com/ideas/42/issues/8", """{"confirm":true}""");
+        AssertJsonRequest(handler.Requests[7], HttpMethod.Delete, "https://api.getgist.com/ideas/42/issues/8", """{"confirm":true}""");
+        AssertJsonRequest(handler.Requests[8], HttpMethod.Patch, "https://api.getgist.com/ideas/42/issues/9", """{"sync":true,"confirm":true}""");
+        AssertBodylessRequest(handler.Requests[9], HttpMethod.Post, "https://api.getgist.com/ideas/42/issues/9/refresh");
+        AssertJsonRequest(handler.Requests[10], HttpMethod.Post, "https://api.getgist.com/ideas/42/issues/9/status", failedEventJson, "oauth-provider-27");
+        AssertJsonRequest(handler.Requests[11], HttpMethod.Delete, "https://api.getgist.com/ideas/42/issues/10", """{"confirm":true}""");
+        Assert.Equal(4, hooks.Pauses.Count);
+        Assert.All(hooks.Pauses, pause => Assert.Equal(1.0, pause, precision: 6));
+        Assert.DoesNotContain(handler.Requests, request => request.Method == HttpMethod.Get);
+    }
+
+    [Fact]
     public async Task IdeaIssuesReaderIsStableAndDoesNotLeakCredentials()
     {
         using var scope = Scope(new MockHttpHandler());
@@ -407,6 +971,8 @@ public sealed class IdeaIssuesTests
         object?[] required = [null, "", " "];
         object?[] invalid = [".", ".."];
         var attrs = new Dictionary<string, object?> { ["provider"] = "app-27", ["query"] = "Export" };
+        var updateAttrs = new Dictionary<string, object?> { ["sync"] = false, ["confirm"] = true };
+        var eventAttrs = StatusEventAttributes();
 
         foreach (object? id in required)
         {
@@ -419,6 +985,18 @@ public sealed class IdeaIssuesTests
             ArgumentException create = await Assert.ThrowsAsync<ArgumentException>(
                 () => scope.Client.IdeaIssues.CreateAsync(id, attrs));
             Assert.Equal("idea_id is required", create.Message);
+            ArgumentException update = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.UpdateAsync(id, 7, updateAttrs));
+            Assert.Equal("idea_id is required", update.Message);
+            ArgumentException refresh = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.RefreshAsync(id, 7));
+            Assert.Equal("idea_id is required", refresh.Message);
+            ArgumentException statusEvent = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.StatusEventAsync(id, 7, eventAttrs));
+            Assert.Equal("idea_id is required", statusEvent.Message);
+            ArgumentException unlink = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.UnlinkAsync(id, 7, updateAttrs));
+            Assert.Equal("idea_id is required", unlink.Message);
         }
 
         foreach (object? id in invalid)
@@ -432,8 +1010,55 @@ public sealed class IdeaIssuesTests
             ArgumentException create = await Assert.ThrowsAsync<ArgumentException>(
                 () => scope.Client.IdeaIssues.CreateAsync(id, attrs));
             Assert.Equal("idea_id is invalid", create.Message);
+            ArgumentException update = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.UpdateAsync(id, 7, updateAttrs));
+            Assert.Equal("idea_id is invalid", update.Message);
+            ArgumentException refresh = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.RefreshAsync(id, 7));
+            Assert.Equal("idea_id is invalid", refresh.Message);
+            ArgumentException statusEvent = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.StatusEventAsync(id, 7, eventAttrs));
+            Assert.Equal("idea_id is invalid", statusEvent.Message);
+            ArgumentException unlink = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.UnlinkAsync(id, 7, updateAttrs));
+            Assert.Equal("idea_id is invalid", unlink.Message);
         }
 
+        foreach (object? issueId in required)
+        {
+            ArgumentException update = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.UpdateAsync(42, issueId, updateAttrs));
+            Assert.Equal("issue_id is required", update.Message);
+            ArgumentException refresh = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.RefreshAsync(42, issueId));
+            Assert.Equal("issue_id is required", refresh.Message);
+            ArgumentException statusEvent = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.StatusEventAsync(42, issueId, eventAttrs));
+            Assert.Equal("issue_id is required", statusEvent.Message);
+            ArgumentException unlink = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.UnlinkAsync(42, issueId, updateAttrs));
+            Assert.Equal("issue_id is required", unlink.Message);
+        }
+
+        foreach (object? issueId in invalid)
+        {
+            ArgumentException update = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.UpdateAsync(42, issueId, updateAttrs));
+            Assert.Equal("issue_id is invalid", update.Message);
+            ArgumentException refresh = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.RefreshAsync(42, issueId));
+            Assert.Equal("issue_id is invalid", refresh.Message);
+            ArgumentException statusEvent = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.StatusEventAsync(42, issueId, eventAttrs));
+            Assert.Equal("issue_id is invalid", statusEvent.Message);
+            ArgumentException unlink = await Assert.ThrowsAsync<ArgumentException>(
+                () => scope.Client.IdeaIssues.UnlinkAsync(42, issueId, updateAttrs));
+            Assert.Equal("issue_id is invalid", unlink.Message);
+        }
+
+        ArgumentException parentFirst = await Assert.ThrowsAsync<ArgumentException>(
+            () => scope.Client.IdeaIssues.UpdateAsync(".", ".", updateAttrs));
+        Assert.Equal("idea_id is invalid", parentFirst.Message);
         Assert.Empty(handler.Requests);
     }
 
@@ -758,12 +1383,18 @@ public sealed class IdeaIssuesTests
         cancellation.Cancel();
         CancellationToken token = cancellation.Token;
         var attrs = new Dictionary<string, object?> { ["provider"] = "app-27", ["query"] = "Export" };
+        var updateAttrs = new Dictionary<string, object?> { ["sync"] = false, ["confirm"] = true };
+        var eventAttrs = StatusEventAttributes();
 
         Task[] calls =
         [
             scope.Client.IdeaIssues.ListAsync(42, token),
             scope.Client.IdeaIssues.SearchAsync(42, attrs, token),
             scope.Client.IdeaIssues.CreateAsync(42, attrs, token),
+            scope.Client.IdeaIssues.UpdateAsync(42, 7, updateAttrs, token),
+            scope.Client.IdeaIssues.RefreshAsync(42, 7, token),
+            scope.Client.IdeaIssues.StatusEventAsync(42, 7, eventAttrs, token),
+            scope.Client.IdeaIssues.UnlinkAsync(42, 7, updateAttrs, token),
         ];
 
         foreach (Task call in calls)
@@ -801,8 +1432,14 @@ public sealed class IdeaIssuesTests
         }
 
         var attrs = new Dictionary<string, object?> { ["provider"] = "app-27", ["query"] = "Export" };
+        var updateAttrs = new Dictionary<string, object?> { ["sync"] = false, ["confirm"] = true };
+        var eventAttrs = StatusEventAttributes();
         await AssertCanceledAsync((scope, token) => scope.Client.IdeaIssues.ListAsync(42, token));
         await AssertCanceledAsync((scope, token) => scope.Client.IdeaIssues.SearchAsync(42, attrs, token));
         await AssertCanceledAsync((scope, token) => scope.Client.IdeaIssues.CreateAsync(42, attrs, token));
+        await AssertCanceledAsync((scope, token) => scope.Client.IdeaIssues.UpdateAsync(42, 7, updateAttrs, token));
+        await AssertCanceledAsync((scope, token) => scope.Client.IdeaIssues.RefreshAsync(42, 7, token));
+        await AssertCanceledAsync((scope, token) => scope.Client.IdeaIssues.StatusEventAsync(42, 7, eventAttrs, token));
+        await AssertCanceledAsync((scope, token) => scope.Client.IdeaIssues.UnlinkAsync(42, 7, updateAttrs, token));
     }
 }
