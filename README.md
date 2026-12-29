@@ -1,6 +1,6 @@
 # Gist.Api
 
-The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, ideas, news, file uploads and ecommerce.
+The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, ideas, idea issues, news, file uploads and ecommerce.
 
 `Gist.Api` targets `net10.0`, uses `HttpClient`, `System.Text.Json` and async streams, and has no runtime package dependencies.
 
@@ -121,10 +121,12 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `Ideas.ListAsync`, `Ideas.FindAsync` | Yes (`read_ideas` scope) |
 | `Ideas.CreateAsync`, `Ideas.UpdateAsync` | Yes (`write_ideas` scope) |
 | `Ideas.StatusPreviewAsync`, `Ideas.ChangeStatusAsync` | Yes (`publish_feedback` scope) |
+| `IdeaIssues.ListAsync`, `IdeaIssues.SearchAsync` | Yes (`read_ideas` scope) |
+| `IdeaIssues.CreateAsync` | Yes (`write_ideas` scope) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
-Read-only API keys allow GET requests and the allowlisted `Conversations.SearchAsync` (`POST /conversations/search`) and `Tickets.SearchAsync` (`POST /tickets/search`); any other POST, PATCH or DELETE call raises `PermissionException` (`403`).
+Read-only API keys allow GET requests and the allowlisted `Conversations.SearchAsync` (`POST /conversations/search`), `Tickets.SearchAsync` (`POST /tickets/search`) and `IdeaIssues.SearchAsync` (`POST /ideas/{ideaId}/issues/search`); any other POST, PATCH or DELETE call raises `PermissionException` (`403`).
 
 The API rate limit is 100 requests per 10 seconds per workspace. Requests over the limit return `429` (`RateLimitException`); the client retries them as described under [Retries](#retries).
 
@@ -1015,6 +1017,100 @@ catch (ApiException error) when (error.Status == 409)
 
 `Ideas.ListAsync` sends `GET /ideas` with optional `q`, `status`, `page` and `per_page` (default 50, maximum 60) filters and returns an `ideas` page with `total_count` and `pages`; `NextPageAsync` and `AutoPagingAsync` follow server links unchanged, retaining the filters, and end at a blank page. `Ideas.FindAsync(id)` sends `GET /ideas/{id}` and unwraps the `idea` envelope. `Ideas.CreateAsync(attributes)` sends flat `title` and optional `description` JSON to `POST /ideas` and unwraps the `idea`; `Ideas.UpdateAsync(id, attributes)` patches flat `title` and/or `description` at `PATCH /ideas/{id}` and unwraps the `idea`. Explicit `null` clears a description; an omitted description preserves it, and no `version` or status fields are injected. `Ideas.StatusPreviewAsync(id, attributes)` sends `status` and optional `update_both` (including explicit `false`) to `POST /ideas/{id}/status_preview`, unwraps the `preview` with `review`, `can_update_both`, `next_idea` and linked post details, and performs no write. `Ideas.ChangeStatusAsync(id, attributes)` posts `status`, optional `update_both` and the caller-supplied `review` from an approved preview to `POST /ideas/{id}/change_status` and unwraps the updated `idea`. The SDK never previews automatically, approves a change, refreshes or resubmits a stale review after a 409 conflict, or applies the linked post version. All four id methods validate `id` locally before I/O, and attribute dictionaries are copied without mutation. `ListAsync` and `FindAsync` accept OAuth `read_ideas`, full keys and read-only keys; `CreateAsync` and `UpdateAsync` need OAuth `write_ideas` or a full key; `StatusPreviewAsync` and `ChangeStatusAsync` need OAuth `publish_feedback` or a full key. Read-only keys fail writes with `PermissionException` (403); hidden or unavailable workspaces and foreign ideas return `NotFoundException` (404), invalid input returns `UnprocessableEntityException` (422), and stale or mismatched reviews return plain `ApiException` with status 409. `ListAsync` retries transient GET failures; all writes retry 429 and pre-connection failures, and are never retried after an uncertain delivery, read timeout, reset, 5xx or 409; cancellation is propagated without retry.
 
+### Idea issues
+
+```csharp
+// List linked issues and the provider/destination metadata for an idea.
+JsonElement? issueLinks = await client.IdeaIssues.ListAsync(42);
+
+// Search one configured external provider; read-only keys can make this POST.
+JsonElement? foundIssues = await client.IdeaIssues.SearchAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "app-27",
+    ["query"] = "Export report",
+});
+
+// The create calls below are alternatives, not a sequence. Pass only the
+// inputs the caller has approved; list results may supply destinations and
+// revisions, and request_id is always caller-owned.
+
+// Alternative: link an existing Linear issue (provider defaults to linear).
+JsonElement? linkedLinear = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["identifier"] = "ENG-7",
+});
+
+// Alternative: link an existing GitHub issue; github_revision is optional.
+JsonElement? linkedGitHub = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "github",
+    ["identifier"] = "#8",
+    ["github_revision"] = "gh-r1",
+});
+JsonElement? githubDestination = linkedGitHub?.GetProperty("github_destination");
+
+// Alternatives: Jira and external (app-N) links require explicit caller confirmation and the current revision.
+JsonElement? linkedJira = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "jira",
+    ["identifier"] = "ENG-7",
+    ["jira_revision"] = "jira-r1",
+    ["confirm"] = true,
+});
+JsonElement? linkedExternal = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "app-27",
+    ["provider_revision"] = "r1",
+    ["identifier"] = "stable-id",
+    ["confirm"] = true,
+});
+
+// Alternative: create a new Linear issue with an explicit request ID and confirmation.
+JsonElement? createdLinear = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["title"] = "Export reports",
+    ["request_id"] = "create-1",
+    ["confirm"] = true,
+    ["destination"] = "linear-destination-v1",
+    ["projects_developer_app_id"] = 9,
+});
+
+// Alternative: create a GitHub issue using the returned github_destination strings.
+JsonElement? createdGitHub = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "github",
+    ["title"] = "Export reports",
+    ["request_id"] = "gh-1",
+    ["confirm"] = true,
+    ["repository"] = githubDestination!.Value.GetProperty("repository").GetString(),
+    ["repository_id"] = githubDestination.Value.GetProperty("repository_id").GetString(),
+    ["visibility"] = githubDestination.Value.GetProperty("visibility").GetString(),
+});
+
+// Alternative: create a Jira issue with scalar string/number fields.
+JsonElement? createdJira = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "jira",
+    ["title"] = "Export reports",
+    ["request_id"] = "jira-1",
+    ["confirm"] = true,
+    ["jira_revision"] = "jira-r1",
+    ["fields"] = new Dictionary<string, object?> { ["priority"] = "3", ["customfield_1"] = 2.5 },
+});
+
+// Alternative: create an external provider issue with the current provider revision.
+JsonElement? createdExternal = await client.IdeaIssues.CreateAsync(42, new Dictionary<string, object?>
+{
+    ["provider"] = "app-27",
+    ["provider_revision"] = "r1",
+    ["title"] = "Export reports",
+    ["request_id"] = "app-1",
+    ["confirm"] = true,
+});
+```
+
+`IdeaIssues.ListAsync(ideaId)` sends `GET /ideas/{ideaId}/issues`; `IdeaIssues.SearchAsync(ideaId, attributes)` sends `POST /ideas/{ideaId}/issues/search` with the caller's `provider` and `query` JSON; `IdeaIssues.CreateAsync(ideaId, attributes)` sends one `POST /ideas/{ideaId}/issues` that either links an existing issue or creates a new one. All three return the whole JSON body after requiring the `issues` marker: no envelope unwrap and no `Page` wrapper, preserving `issues`, `providers`, `github_destination`, `jira_destination` and unknown keys without paging or link following. The examples above are alternatives; the SDK forwards attributes without new business validation, defaults or automatic confirmations, so send provider, identifiers, explicit `confirm: true`, caller-owned `request_id`, destinations, revisions and Jira `fields` only when the caller has approved them. All three validate `ideaId` locally before I/O and copy attribute maps without mutating inputs. List and search accept OAuth `read_ideas`, full keys and read-only keys (search is an allowlisted POST); create requires OAuth `write_ideas` or a full key. Missing credentials return `AuthenticationException` (401), missing or hidden ideas and providers return `NotFoundException` (404), permission failures and read-only writes return `PermissionException` (403), invalid input returns `UnprocessableEntityException` (422), stale destinations/revisions/connections or reused request IDs return plain `ApiException` with status 409 and field `issue`, and provider outages return `ServerException` (503). A 200 body with `errors` but no `issues` raises `UnprocessableEntityException`; a body containing `issues` is returned whole even if `errors` is also present. `ListAsync` follows GET retry rules; search and create retry 429 and pre-connection failures, are never retried after an uncertain delivery, read timeout, reset or 5xx, and propagate cancellation without retry.
+
 ## Assets
 
 ```csharp
@@ -1252,14 +1348,14 @@ All SDK errors inherit from `GistException`. Invalid arguments raise `ArgumentEx
 | `ApiException` | any non-2xx | Base API error class; other statuses including 409, 413 and 3xx raise it directly. Exposes `Status`, `Headers` (lowercase keys), `Body`, `Errors` (only object entries from `errors`), `Code` and `Message`. |
 | `BadRequestException` | 400 | |
 | `AuthenticationException` | 401 | Invalid token, or an OAuth token on a resource it cannot access. |
-| `PermissionException` | 403 | Also raised when a read-only API key attempts a write other than the allowlisted search POSTs `Conversations.SearchAsync` and `Tickets.SearchAsync`. |
+| `PermissionException` | 403 | Also raised when a read-only API key attempts a write other than the allowlisted search POSTs `Conversations.SearchAsync`, `Tickets.SearchAsync` and `IdeaIssues.SearchAsync`. |
 | `NotFoundException` | 404 | |
 | `UnprocessableEntityException` | 422, or 200 with `errors` | Also raised when the API answers HTTP 200 with an `errors` body instead of the expected record or list key (`Status` stays 200). |
 | `RateLimitException` | 429 | Adds nullable `Limit` (`long?`) and `ResetAt` (`DateTimeOffset?`) parsed from `X-RateLimit-Limit` and `X-RateLimit-Reset`; invalid or absent values yield `null`. |
 | `ServerException` | 5xx | |
 | `ConnectionException` | — | Timeouts, refused connections, DNS and TLS failures; the original exception is available as `InnerException` and its type and message are included in `Message`. |
 
-Some API failures come back as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record or list key and gets that instead, it raises `UnprocessableEntityException` whose message is the first error message in the body, or `The API returned errors with HTTP 200` when the body has none. The presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`Contacts.BatchStatusAsync`, `SubscriptionTypes.SubscribeAsync`, `SubscriptionTypes.UnsubscribeAsync`, `Forms.SubscribeAsync`, `Campaigns.SubscribeAsync`, `Campaigns.UnsubscribeAsync`) return such bodies unchanged. Whole-body marker operations (`TokenInfoAsync` expects `workspace_id`, `Contacts.BatchCreateAsync` expects `batch_id`, `Collections.UpdateContentsAsync` and `HelpCenter.UpdateContentsAsync` expect `success`, `ArticleRedirects.DeleteAsync` expects `deleted`, and deletes of articles, collections and news items expect `message`) raise the same `UnprocessableEntityException`.
+Some API failures come back as HTTP 200 with a body such as `{"errors": ["Something went wrong. Please try again later."]}`. When a method expects a record or list key and gets that instead, it raises `UnprocessableEntityException` whose message is the first error message in the body, or `The API returned errors with HTTP 200` when the body has none. The presence of the expected key wins even if `errors` is also present. Whole-body methods without a marker (`Contacts.BatchStatusAsync`, `SubscriptionTypes.SubscribeAsync`, `SubscriptionTypes.UnsubscribeAsync`, `Forms.SubscribeAsync`, `Campaigns.SubscribeAsync`, `Campaigns.UnsubscribeAsync`) return such bodies unchanged. Whole-body marker operations (`TokenInfoAsync` expects `workspace_id`, `Contacts.BatchCreateAsync` expects `batch_id`, `Collections.UpdateContentsAsync` and `HelpCenter.UpdateContentsAsync` expect `success`, `ArticleRedirects.DeleteAsync` expects `deleted`, deletes of articles, collections and news items expect `message`, and `IdeaIssues.ListAsync`, `IdeaIssues.SearchAsync` and `IdeaIssues.CreateAsync` expect `issues`) raise the same `UnprocessableEntityException`.
 
 Error messages use the first structured error's `code` and `message`, then the first usable string when there are no structured errors, then top-level `message`, top-level `error`, and finally `HTTP <status>` (or `The API returned errors with HTTP <status>` for HTTP 200 error bodies). Non-JSON error bodies preserve the raw body and fallback status message. An empty 2xx response returns `null` before list wrapping (an empty page for list methods); invalid nonempty JSON in a 2xx response raises plain `ApiException` with message `Invalid JSON in response (HTTP <status>)` and is not retried. Non-object 2xx JSON is returned unchanged or wraps as an empty page, never as a field error.
 
@@ -1318,7 +1414,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (162 operations and 506 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (165 operations and 512 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 

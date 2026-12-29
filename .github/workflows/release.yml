@@ -539,6 +539,31 @@ jobs:
               throw new InvalidOperationException("Unexpected idea status change result");
           }
 
+          JsonElement? issueLinks = await client.IdeaIssues.ListAsync(42);
+          if (issueLinks is not JsonElement issueLinksBody
+              || issueLinksBody.GetProperty("issues")[0].GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected idea issues list result");
+          }
+
+          JsonElement? searchedIssues = await client.IdeaIssues.SearchAsync(
+              42,
+              new Dictionary<string, object?> { ["provider"] = "app-27", ["query"] = "Export" });
+          if (searchedIssues is not JsonElement searchedIssuesBody
+              || searchedIssuesBody.GetProperty("issues")[0].GetProperty("external_id").GetString() != "ext-7")
+          {
+              throw new InvalidOperationException("Unexpected idea issues search result");
+          }
+
+          JsonElement? createdIssue = await client.IdeaIssues.CreateAsync(
+              42,
+              new Dictionary<string, object?> { ["identifier"] = "ENG-7" });
+          if (createdIssue is not JsonElement createdIssueBody
+              || createdIssueBody.GetProperty("issues")[0].GetProperty("identifier").GetString() != "ENG-7")
+          {
+              throw new InvalidOperationException("Unexpected idea issue create result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -600,6 +625,28 @@ jobs:
                       {
                           Content = new StringContent(
                               """{"idea":{"id":42,"status":"in_progress"}}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/issues/search", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"issues":[{"external_id":"ext-7","identifier":"ENG-7"}]}""",
+                              Encoding.UTF8,
+                              "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/ideas/42/issues", StringComparison.Ordinal))
+                  {
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(
+                              """{"issues":[{"id":7,"identifier":"ENG-7"}]}""",
                               Encoding.UTF8,
                               "application/json"),
                       });

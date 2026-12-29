@@ -16,10 +16,10 @@ internal sealed record CaseRange(string Prefix, int Start, int End)
 internal sealed class ContractInventory
 {
     public const int CurrentVersion = 1;
-    public const int ExpectedOperations = 162;
-    public const int ExpectedCases = 506;
+    public const int ExpectedOperations = 165;
+    public const int ExpectedCases = 512;
     public const int ExpectedCoreCases = 132;
-    public const int ExpectedResourceCases = 374;
+    public const int ExpectedResourceCases = 380;
 
     public static IReadOnlyList<CaseRange> ExpectedCaseRanges { get; } =
     [
