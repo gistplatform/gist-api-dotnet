@@ -58,6 +58,8 @@ public sealed class ResourceReadersTests
         Assert.Same(client.Boards, client.Boards);
         Assert.IsType<RoadmapResource>(client.Roadmap);
         Assert.Same(client.Roadmap, client.Roadmap);
+        Assert.IsType<PostsResource>(client.Posts);
+        Assert.Same(client.Posts, client.Posts);
         Assert.IsType<AssetsResource>(client.Assets);
         Assert.IsType<NewsCentersResource>(client.NewsCenters);
         Assert.IsType<NewsItemsResource>(client.NewsItems);

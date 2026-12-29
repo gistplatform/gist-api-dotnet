@@ -895,6 +895,26 @@
       "name": "roadmap.find",
       "verb": "GET",
       "path": "/roadmap/:id"
+    },
+    {
+      "name": "posts.list",
+      "verb": "GET",
+      "path": "/posts"
+    },
+    {
+      "name": "posts.find",
+      "verb": "GET",
+      "path": "/posts/:id"
+    },
+    {
+      "name": "posts.create",
+      "verb": "POST",
+      "path": "/posts"
+    },
+    {
+      "name": "posts.update",
+      "verb": "PATCH",
+      "path": "/posts/:id"
     }
   ],
   "cases": [
@@ -1437,6 +1457,14 @@
     "RES-405",
     "RES-406",
     "RES-407",
-    "RES-408"
+    "RES-408",
+    "RES-409",
+    "RES-410",
+    "RES-411",
+    "RES-412",
+    "RES-413",
+    "RES-414",
+    "RES-415",
+    "RES-416"
   ]
 }
