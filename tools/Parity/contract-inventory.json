@@ -845,6 +845,26 @@
       "name": "idea_issues.unlink",
       "verb": "DELETE",
       "path": "/ideas/:idea_id/issues/:id"
+    },
+    {
+      "name": "insights.list",
+      "verb": "GET",
+      "path": "/insights"
+    },
+    {
+      "name": "insights.find",
+      "verb": "GET",
+      "path": "/insights/:id"
+    },
+    {
+      "name": "insights.create",
+      "verb": "POST",
+      "path": "/insights"
+    },
+    {
+      "name": "insights.update",
+      "verb": "PATCH",
+      "path": "/insights/:id"
     }
   ],
   "cases": [
@@ -1367,6 +1387,14 @@
     "RES-385",
     "RES-386",
     "RES-387",
-    "RES-388"
+    "RES-388",
+    "RES-389",
+    "RES-390",
+    "RES-391",
+    "RES-392",
+    "RES-393",
+    "RES-394",
+    "RES-395",
+    "RES-396"
   ]
 }

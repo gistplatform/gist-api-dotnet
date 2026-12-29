@@ -607,6 +607,42 @@ jobs:
               throw new InvalidOperationException("Unexpected idea issue unlink result");
           }
 
+          Page insights = await client.Insights.ListAsync(
+              new Dictionary<string, object?> { ["origin"] = "external", ["from"] = "2026-01-01", ["to"] = "2026-02-01" });
+          if (insights.Count != 1 || insights[0].GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected insights list result");
+          }
+
+          JsonElement? insight = await client.Insights.FindAsync(42);
+          if (insight is not JsonElement insightBody || insightBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected insight find result");
+          }
+
+          JsonElement? createdInsight = await client.Insights.CreateAsync(new Dictionary<string, object?>
+          {
+              ["origin"] = "external",
+              ["kind"] = "asked",
+              ["quote"] = "Export all results",
+              ["said_at"] = "2026-12-01T09:00:00Z",
+              ["request_id"] = "case-12",
+          });
+          if (createdInsight is not JsonElement createdInsightBody || createdInsightBody.GetProperty("id").GetInt32() != 42)
+          {
+              throw new InvalidOperationException("Unexpected insight create result");
+          }
+
+          JsonElement? updatedInsight = await client.Insights.UpdateAsync(
+              42,
+              new Dictionary<string, object?> { ["idea_id"] = null, ["source_url"] = null });
+          if (updatedInsight is not JsonElement updatedInsightBody
+              || updatedInsightBody.GetProperty("idea_id").ValueKind != JsonValueKind.Null
+              || updatedInsightBody.GetProperty("source_url").ValueKind != JsonValueKind.Null)
+          {
+              throw new InvalidOperationException("Unexpected insight update result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -734,6 +770,28 @@ jobs:
                       return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                       {
                           Content = new StringContent(ideasPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/insights/42", StringComparison.Ordinal))
+                  {
+                      string insightPayload = request.Method == HttpMethod.Get
+                          ? """{"insight":{"id":42}}"""
+                          : """{"insight":{"id":42,"idea_id":null,"source_url":null}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(insightPayload, Encoding.UTF8, "application/json"),
+                      });
+                  }
+
+                  if (path.EndsWith("/insights", StringComparison.Ordinal))
+                  {
+                      string insightsPayload = request.Method == HttpMethod.Get
+                          ? """{"insights":[{"id":42}],"total_count":1,"pages":{}}"""
+                          : """{"insight":{"id":42}}""";
+                      return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                      {
+                          Content = new StringContent(insightsPayload, Encoding.UTF8, "application/json"),
                       });
                   }
 

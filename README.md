@@ -1,6 +1,6 @@
 # Gist.Api
 
-The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, ideas, idea issues, news, file uploads and ecommerce.
+The official .NET 10 client for the [Gist API](https://developers.getgist.com/): contacts, conversations, companies, notes, deals and pipelines, events, tags, subscription types, segments, forms, campaigns, teams and teammates, help center articles, collections, help center contents, article redirects, ticket types, ticket states, tickets, ideas, idea issues, insights, news, file uploads and ecommerce.
 
 `Gist.Api` targets `net10.0`, uses `HttpClient`, `System.Text.Json` and async streams, and has no runtime package dependencies.
 
@@ -125,6 +125,8 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | `IdeaIssues.CreateAsync`, `IdeaIssues.RefreshAsync`, `IdeaIssues.UnlinkAsync` | Yes (`write_ideas` scope; controlling links also require `publish_feedback` for refresh and unlink) |
 | `IdeaIssues.UpdateAsync` | Yes (`publish_feedback` scope) |
 | `IdeaIssues.StatusEventAsync` | Yes, only with the linked provider application's Gist OAuth grant and `write_ideas` (controlling links also require `publish_feedback`; workspace keys and other OAuth applications get 403) |
+| `Insights.ListAsync`, `Insights.FindAsync` | Yes (`read_insights` scope; read-only API keys can read) |
+| `Insights.CreateAsync`, `Insights.UpdateAsync` | Yes (`write_insights` scope; full API keys only) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
@@ -1153,6 +1155,78 @@ JsonElement? unlinkedIssue = await client.IdeaIssues.UnlinkAsync(42, 7, new Dict
 
 `IdeaIssues.ListAsync(ideaId)` sends `GET /ideas/{ideaId}/issues`; `IdeaIssues.SearchAsync(ideaId, attributes)` sends `POST /ideas/{ideaId}/issues/search` with the caller's `provider` and `query` JSON; `IdeaIssues.CreateAsync(ideaId, attributes)` sends one `POST /ideas/{ideaId}/issues` that either links an existing issue or creates a new one. `IdeaIssues.UpdateAsync(ideaId, issueId, attributes)` sends `PATCH /ideas/{ideaId}/issues/{issueId}` with caller-owned `sync` and `confirm` attributes; `IdeaIssues.RefreshAsync(ideaId, issueId)` sends a bodyless `POST /ideas/{ideaId}/issues/{issueId}/refresh` with no attributes, no body and no `Content-Type`; `IdeaIssues.StatusEventAsync(ideaId, issueId, attributes)` sends `POST /ideas/{ideaId}/issues/{issueId}/status` with the caller's flat event object; and `IdeaIssues.UnlinkAsync(ideaId, issueId, attributes)` sends `DELETE /ideas/{ideaId}/issues/{issueId}` with its attributes as a JSON body and `Content-Type: application/json`, never in the query string. `ListAsync`, `SearchAsync`, `CreateAsync`, `UpdateAsync`, `RefreshAsync` and `UnlinkAsync` return the whole JSON body after requiring the `issues` marker; `StatusEventAsync` returns the whole JSON body after requiring the `accepted` marker. These operations never unwrap an envelope or return a `Page`, preserving `issues`, `accepted`, `providers`, `github_destination`, `jira_destination`, duplicate-delivery `accepted: true` and unknown keys without paging or link following. The create calls above are alternatives; the SDK forwards attributes without new business validation, defaults or automatic confirmations, so send provider, identifiers, explicit `confirm: true`, caller-owned `request_id`, destinations, revisions, Jira `fields`, update `sync`/`confirm`, and status event `delivery_id`, `timestamp`, `external_id` and `state_type` only when the caller has approved them. Omitted update, status-event and unlink attributes send `{}` as JSON; the SDK never infers `confirm: true`, generates a status event, refreshes `delivery_id` or `timestamp`, or generates a new event on a repeat. All seven validate `ideaId` locally before I/O; the four mutations also validate `issueId` locally after the parent and percent-encode both path segments once, and the attribute-taking methods copy attribute maps without mutating inputs. List and search accept OAuth `read_ideas`, full keys and read-only keys (search is an allowlisted POST); create, refresh and unlink require OAuth `write_ideas` or a full key; update requires OAuth `publish_feedback` or a full key; status_event requires a separate client authenticated with the linked provider application's Gist OAuth grant and `write_ideas`, so workspace keys and other OAuth applications return 403. Controlling links (`sync: true`) also require `publish_feedback` for refresh, status_event and unlink. Missing credentials return `AuthenticationException` (401), missing or hidden ideas, providers or links return `NotFoundException` (404), permission failures and read-only writes return `PermissionException` (403), invalid input returns `UnprocessableEntityException` (422), stale destinations, revisions, connections, links or reused request IDs and link conflicts return plain `ApiException` with status 409 and field `issue`, and provider outages return `ServerException` (503). A 200 body with `errors` but no `issues` (or no `accepted` for `StatusEventAsync`) raises `UnprocessableEntityException`; a body containing the marker is returned whole even if `errors` is also present. `ListAsync` follows GET retry rules; search and the four mutations retry 429 and pre-connection failures, are never retried after an uncertain delivery, read timeout, reset or 5xx (a refresh 503 makes one POST), and propagate cancellation without retry.
 
+## Insights
+
+```csharp
+// List visible insights with optional q, origin, source_name, kind, idea_id,
+// from/to dates (YYYY-MM-DD) and paging (default per_page 50, maximum 60).
+Page insights = await client.Insights.ListAsync(new Dictionary<string, object?>
+{
+    ["origin"] = "external",
+    ["kind"] = "asked",
+    ["idea_id"] = 7,
+    ["from"] = "2026-01-01",
+    ["to"] = "2026-02-01",
+    ["page"] = 1,
+    ["per_page"] = 20,
+});
+foreach (JsonElement insight in insights)
+{
+    Console.WriteLine(insight.GetProperty("quote"));
+}
+Page? nextInsights = await insights.NextPageAsync();
+
+// Find one insight by its insight ID
+JsonElement? foundInsight = await client.Insights.FindAsync(42);
+
+// Capture external evidence (requires external insights enabled on the server).
+JsonElement? externalInsight = await client.Insights.CreateAsync(new Dictionary<string, object?>
+{
+    ["origin"] = "external",
+    ["kind"] = "asked",
+    ["quote"] = "Export all results",
+    ["said_at"] = "2026-12-01T09:00:00Z",
+    ["source_name"] = "Support call",
+    ["source_url"] = "https://example.org/cases/12",
+    ["external_id"] = "case-12",
+    ["idea_id"] = 7,
+    ["contact_id"] = 9,
+    ["request_id"] = "case-12",
+});
+
+// Capture exact evidence from a customer message in a Gist conversation.
+JsonElement? gistInsight = await client.Insights.CreateAsync(new Dictionary<string, object?>
+{
+    ["origin"] = "gist",
+    ["conversation_id"] = 42,
+    ["message_id"] = 7,
+    ["quote"] = "Export all results",
+    ["quote_start"] = 0,
+    ["quote_length"] = 18,
+    ["kind"] = "asked",
+    ["idea_id"] = 7,
+    ["request_id"] = "gist-1",
+});
+
+// Correct an insight; explicit null clears nullable links and attribution
+// while an omitted key preserves the current value.
+JsonElement? correctedInsight = await client.Insights.UpdateAsync(42, new Dictionary<string, object?>
+{
+    ["kind"] = "struggled",
+    ["quote"] = "Export selected rows",
+    ["source_url"] = null,
+});
+JsonElement? unlinkedInsight = await client.Insights.UpdateAsync(42, new Dictionary<string, object?>
+{
+    ["idea_id"] = null,
+    ["contact_id"] = null,
+});
+```
+
+`Insights.ListAsync(query)` sends `GET /insights` with optional `q`, `origin` (`gist` or `external`), `source_name`, `kind` (`asked` or `struggled`), `idea_id`, `from`/`to` (`YYYY-MM-DD`) and `page`/`per_page` (default 50, maximum 60) filters, and returns an `insights` page. `NextPageAsync` and `AutoPagingAsync` follow `pages.next` links lazily with the existing host confinement and loop protection, retaining filters; `total_count` stays on the wire outside `Page`. `Insights.FindAsync(id)` sends `GET /insights/{id}` and unwraps the `insight` envelope. `Insights.CreateAsync(attributes)` sends flat attributes to `POST /insights` and unwraps the `insight`; `Insights.UpdateAsync(id, attributes)` patches flat fields at `PATCH /insights/{id}` and unwraps the `insight`. External captures send `said_at` and nullable attribution; Gist captures send `conversation_id`, `message_id`, the exact normalized `quote` and integer `quote_start`/`quote_length` (zero offsets are preserved). `request_id` is caller-owned and never generated: the same key and payload replay the existing insight, while the same key with a different payload raises a plain `ApiException` with status `409`, code `not_unique`, field `request_id` and message `Request already used`. Update accepts flat fields only: Gist-origin insights allow `kind` and `idea_id`, while external-origin insights also allow `quote`, `said_at`, contact and source fields. Explicit `null` clears `idea_id` (both origins) and `contact_id`, `source_name`, `source_url` or `external_id` (external origin); an omitted key preserves the current value. All four id methods validate `id` locally before I/O, and attribute methods copy caller dictionaries without mutating inputs or adding business validation.
+
+`Insights.ListAsync` and `Insights.FindAsync` require OAuth `read_insights` or a workspace API key (read-only keys can read). `Insights.CreateAsync` and `Insights.UpdateAsync` require OAuth `write_insights` or a full workspace API key (read-only keys fail with `PermissionException` 403). Missing or invalid credentials return `AuthenticationException` (401); missing scope or Feedback access denial returns `PermissionException` (403); unavailable or hidden workspaces, missing, foreign, hidden or dismissed records, hidden `idea_id` filters and disabled external capture return `NotFoundException` (404); validation failures return `UnprocessableEntityException` (422). HTTP 200 error bodies raise `UnprocessableEntityException` retaining status 200 for all four operations. `ListAsync` and `FindAsync` follow GET retry rules; `CreateAsync` and `UpdateAsync` retry 429 and pre-connection failures only, and are never retried after an uncertain delivery, read timeout, reset or 5xx. Cancellation is propagated without retry.
+
 ## Assets
 
 ```csharp
@@ -1456,7 +1530,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (169 operations and 520 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (173 operations and 528 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 
