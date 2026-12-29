@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <PackageId>Gist.Api</PackageId>
     <Authors>Gist</Authors>
     <Description>Official .NET 10 client for the Gist public API.</Description>

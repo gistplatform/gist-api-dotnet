@@ -32,7 +32,7 @@ public sealed class BoardsTests
         Assert.Equal(url, request.Url);
         Assert.Equal($"Bearer {token}", request.Header("Authorization"));
         Assert.Equal("application/json", request.Header("Accept"));
-        Assert.StartsWith("gist-api-dotnet/1.0.0 dotnet/", request.Header("User-Agent"));
+        Assert.StartsWith("gist-api-dotnet/1.1.0 dotnet/", request.Header("User-Agent"));
         Assert.Null(request.Header("Content-Type"));
         Assert.Null(request.ContentHeader("Content-Type"));
         Assert.Empty(request.Body);

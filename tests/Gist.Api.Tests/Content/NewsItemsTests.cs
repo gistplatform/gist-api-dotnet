@@ -41,7 +41,7 @@ public sealed class NewsItemsTests
         Assert.Equal(url, request.Url);
         Assert.Equal($"Bearer {token}", request.Header("Authorization"));
         Assert.Equal("application/json", request.Header("Accept"));
-        Assert.StartsWith("gist-api-dotnet/1.0.0 dotnet/", request.Header("User-Agent"));
+        Assert.StartsWith("gist-api-dotnet/1.1.0 dotnet/", request.Header("User-Agent"));
         Assert.Equal("application/json", request.ContentHeader("Content-Type"));
         using JsonDocument expected = JsonDocument.Parse(body);
         using JsonDocument actual = JsonDocument.Parse(request.BodyText);
