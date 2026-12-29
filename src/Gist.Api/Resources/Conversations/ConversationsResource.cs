@@ -43,6 +43,22 @@ public sealed class ConversationsResource
             envelope: "conversation",
             cancellationToken: cancellationToken);
 
+    public Task<JsonElement?> ConvertToTicketAsync(
+        object? conversationId,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath(
+            "conversations",
+            GistClient.RequireId(conversationId, "conversation_id"),
+            "convert");
+        return _client.PostAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "ticket",
+            cancellationToken: cancellationToken);
+    }
+
     public Task<JsonElement?> UpdateAsync(
         object? id,
         IReadOnlyDictionary<string, object?>? attributes = null,

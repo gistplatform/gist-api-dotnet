@@ -725,6 +725,21 @@
       "name": "tickets.search",
       "verb": "POST",
       "path": "/tickets/search"
+    },
+    {
+      "name": "tickets.create",
+      "verb": "POST",
+      "path": "/tickets"
+    },
+    {
+      "name": "conversations.convert_to_ticket",
+      "verb": "POST",
+      "path": "/conversations/:conversation_id/convert"
+    },
+    {
+      "name": "tickets.update",
+      "verb": "PATCH",
+      "path": "/tickets/:id"
     }
   ],
   "cases": [
@@ -1199,6 +1214,12 @@
     "RES-337",
     "RES-338",
     "RES-339",
-    "RES-340"
+    "RES-340",
+    "RES-341",
+    "RES-342",
+    "RES-343",
+    "RES-344",
+    "RES-345",
+    "RES-346"
   ]
 }

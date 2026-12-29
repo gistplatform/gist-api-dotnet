@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Gist.Api;
 
-/// <summary>Ticket read operations.</summary>
+/// <summary>Ticket operations.</summary>
 public sealed class TicketsResource
 {
     private readonly GistClient _client;
@@ -37,4 +37,28 @@ public sealed class TicketsResource
             GistClient.BuildPath("tickets", GistClient.RequireId(id)),
             envelope: "ticket",
             cancellationToken: cancellationToken);
+
+    /// <summary>Creates a customer or internal ticket.</summary>
+    public Task<JsonElement?> CreateAsync(
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+        => _client.PostAsync(
+            "/tickets",
+            GistClient.CopyAttributes(attributes),
+            envelope: "ticket",
+            cancellationToken: cancellationToken);
+
+    /// <summary>Updates a ticket's attributes.</summary>
+    public Task<JsonElement?> UpdateAsync(
+        object? id,
+        IReadOnlyDictionary<string, object?>? attributes = null,
+        CancellationToken cancellationToken = default)
+    {
+        string path = GistClient.BuildPath("tickets", GistClient.RequireId(id));
+        return _client.PatchAsync(
+            path,
+            GistClient.CopyAttributes(attributes),
+            envelope: "ticket",
+            cancellationToken: cancellationToken);
+    }
 }

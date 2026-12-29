@@ -112,11 +112,12 @@ OAuth access tokens work only on the resources an app's scopes cover; elsewhere 
 | Resource | OAuth token |
 | --- | --- |
 | `Contacts` (except `BatchStatusAsync`, `CompaniesAsync`, `AddCompanyAsync`, `RemoveCompanyAsync`) | Yes |
-| `Conversations` (including `SearchAsync`) | Yes |
+| `Conversations` (including `SearchAsync`; `ConvertToTicketAsync` also requires `write_tickets`) | Yes |
 | `Events.ListAsync` | Yes |
 | `Tags` | Yes |
 | `Teams`, `Teammates` | Yes |
-| `TicketTypes`, `TicketStates`, `Tickets` | Yes (`read_tickets` scope) |
+| `TicketTypes`, `TicketStates`, ticket reads | Yes (`read_tickets` scope) |
+| `Tickets.CreateAsync`, `Tickets.UpdateAsync` | Yes (`write_tickets`; customer `CreateAsync` also requires `write_conversations`) |
 | `client.TokenInfoAsync` | Yes, with any valid token |
 | Everything else: `Events.TrackAsync`, subscription types, segments, forms, campaigns, companies, company properties, contact and company notes, pipelines, stages, deals, articles, collections, help center contents, article redirects, assets, news centers, news items, ecommerce | No: API key only |
 
@@ -792,11 +793,68 @@ foreach (JsonElement searchedTicket in searchedTickets)
     Console.WriteLine(searchedTicket.GetProperty("id"));
 }
 Page? nextSearchedTickets = await searchedTickets.NextPageAsync();
+
+// Create a customer ticket with contact, message, actor and custom fields
+JsonElement? createdTicket = await client.Tickets.CreateAsync(new Dictionary<string, object?>
+{
+    ["ticket_type_id"] = 9,
+    ["ticket_state_id"] = 3,
+    ["company_id"] = 12,
+    ["title"] = "Refund",
+    ["description"] = "Charged twice",
+    ["fields"] = new Dictionary<string, object?> { ["14"] = "Size", ["15"] = true },
+    ["skip_notifications"] = false,
+    ["contact"] = new Dictionary<string, object?> { ["email"] = "ada@example.com" },
+    ["message"] = new Dictionary<string, object?>
+    {
+        ["body"] = "I was charged twice",
+        ["from"] = new Dictionary<string, object?> { ["type"] = "contact" },
+    },
+    ["teammate_id"] = 5,
+});
+
+// Create an internal ticket; omit team_assigned_id to inherit the type default,
+// or set it explicitly to null to keep no team
+JsonElement? internalTicket = await client.Tickets.CreateAsync(new Dictionary<string, object?>
+{
+    ["ticket_type_id"] = 10,
+    ["title"] = "Stock",
+    ["contact"] = new Dictionary<string, object?> { ["id"] = 42 },
+    ["conversation_id"] = 77,
+    ["team_assigned_id"] = null,
+    ["teammate_assigned_id"] = 5,
+    ["from"] = new Dictionary<string, object?> { ["type"] = "bot" },
+});
+
+// Convert a conversation to a ticket; a duplicate conversion raises ApiException
+// with status 409 and the existing ticket in Body
+JsonElement? convertedTicket = await client.Conversations.ConvertToTicketAsync(
+    42,
+    new Dictionary<string, object?>
+    {
+        ["ticket_type_id"] = 9,
+        ["title"] = "Charged twice",
+        ["skip_notifications"] = false,
+        ["teammate_id"] = 5,
+    });
+
+// Update ticket fields; false skip_notifications and nested custom fields are
+// preserved, and explicit null clears nullable values such as description
+JsonElement? updatedTicket = await client.Tickets.UpdateAsync(7, new Dictionary<string, object?>
+{
+    ["title"] = "Recount",
+    ["description"] = null,
+    ["fields"] = new Dictionary<string, object?> { ["14"] = "Billing", ["15"] = null, ["16"] = 3, ["17"] = false },
+    ["skip_notifications"] = false,
+    ["from"] = new Dictionary<string, object?> { ["type"] = "teammate", ["teammate_id"] = 5 },
+});
 ```
 
 These read operations require the `read_tickets` OAuth scope or an API key (full or read-only). `TicketTypes.ListAsync` and `TicketStates.ListAsync` return single-page `Page` results with empty `Pages` and no next link; `TicketTypes.ListAsync` and `TicketTypes.FindAsync` accept `archived` in the query map (`true` selects archived types only, omitted selects active types, and an archived type raises `NotFoundException` on find). `TicketStates.ListAsync` includes archived states. `TicketTypes.FindAsync` and `Tickets.FindAsync` validate IDs locally before I/O and unwrap the `ticket_type`/`ticket` envelope. `Tickets.ListAsync` forwards `kind`, `page`, `per_page`, `sort`/`order_by`, `order` and `starting_after` without local business validation, treats `{"tickets":{}}` as an empty `Page`, and follows server `pages.next` links unchanged. Ascending `updated_at` cursors carry an opaque `.bound` microseconds suffix that `NextPageAsync` and `AutoPagingAsync` preserve verbatim through filters to the empty final page.
 
 `Tickets.SearchAsync(filterQuery, query)` sends `POST /tickets/search`. The JSON body always contains `filter_query`; `null` becomes `[]`, and caller dictionaries and arrays are never mutated. Paging and time options (`page`, `per_page` up to 150, `order`, `order_by`/`sort`, `starting_after`, `created_since`, `updated_since` as Unix seconds) go in the query string, and invalid values are forwarded to the server without local business validation. `NextPageAsync` and `AutoPagingAsync` re-POST the exact original serialized filter body snapshot to each server `pages.next` link (including query filters and the opaque `.bound` cursor suffix), even after callers mutate nested filter inputs; they never switch to GET, do not prefetch, stop when `pages.next` repeats, and end iteration on an empty `{"tickets":{}}` object. POST search is not retried after a 503. Search is permitted for OAuth tokens with `read_tickets`, full API keys, and read-only API keys because `POST /tickets/search` is allowlisted. An unavailable ticket workspace or a foreign, missing or malformed ticket/ticket type returns `NotFoundException` (404); invalid `filter_query` or pagination returns `BadRequestException` (400), missing credentials return `AuthenticationException` (401), insufficient permission returns `PermissionException` (403), and HTTP 200 error bodies raise `UnprocessableEntityException` retaining status 200.
+
+`Tickets.CreateAsync(attributes)` sends `POST /tickets` and unwraps the `ticket` envelope returned with HTTP 201. Customer creation accepts `ticket_type_id`, `title`, `contact` (exactly one of `id`, `user_id` or `email`) and a `message` with `body` and a contact or teammate `from`; internal creation instead accepts `conversation_id`, `team_assigned_id` and `teammate_assigned_id`, where omitting `team_assigned_id` inherits the type default and explicit `null` keeps no team. Both accept actor fields (`teammate_id`, `email` or a bot/teammate `from`) and the shared write fields including custom `fields` and `skip_notifications`. `Conversations.ConvertToTicketAsync(conversationId, attributes)` validates `conversationId` locally before I/O, sends `POST /conversations/{conversationId}/convert` and unwraps the HTTP 201 `ticket`. A duplicate conversion returns HTTP 409 as plain `ApiException` whose `Body` retains the existing `ticket`; the SDK never converts again automatically. `Tickets.UpdateAsync(id, attributes)` validates `id` locally, sends `PATCH /tickets/{id}` and unwraps the HTTP 200 `ticket`. Attributes are copied and passed through without new client business validation; nested custom fields, explicit `null` versus omitted keys and `skip_notifications: false` are preserved, and caller dictionaries are not mutated. Update accepts `ticket_type_id` and shared fields and leaves rejection of `contact`, `message`, `conversation_id`, `team_assigned_id` and `teammate_assigned_id` to the API's 422 response. Ticket writes require OAuth `write_tickets` (customer `CreateAsync` and `ConvertToTicketAsync` also require `write_conversations`) or a full API key; read-only keys fail with `PermissionException` (403), unavailable workspaces with `NotFoundException` (404) and validation errors with `UnprocessableEntityException` (422). Writes are never retried after an uncertain delivery, read timeout, reset or 5xx, and cancellation is propagated without retry.
 
 ## Assets
 
@@ -1101,7 +1159,7 @@ dotnet run --project tools/Parity -c Release
 dotnet pack src/Gist.Api -c Release -o artifacts
 ```
 
-`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (145 operations and 472 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
+`dotnet test -c Release` runs both test projects: `tests/Gist.Api.Tests` (mocked `HttpMessageHandler` and offline loopback tests) and `tools/Parity/Tests`. Tests never call the live Gist API. The parity tool runs standalone against the versioned `tools/Parity/contract-inventory.json` (148 operations and 478 contract cases); when the shared contract checkout is available, pass its path to check for drift: `dotnet run --project tools/Parity -c Release -- ../docs/sdk/contract.md`. CI runs restore, format verification, Release build with warnings as errors, both test projects, standalone parity, pack and archive inspection, and a fresh local-package consumer build.
 
 `tools/Smoke` is a manual live smoke entry point only. It writes across most resources (contacts, conversations, tags, companies, notes, pipelines, stages, deals, draft content, uploads and ecommerce records that the API cannot delete), so run it only against the demo workspace and never in CI:
 

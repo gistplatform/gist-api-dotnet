@@ -396,6 +396,33 @@ jobs:
               throw new InvalidOperationException("Unexpected ticket search result");
           }
 
+          JsonElement? createdTicket = await client.Tickets.CreateAsync(new Dictionary<string, object?>
+          {
+              ["ticket_type_id"] = 9,
+              ["title"] = "Refund",
+              ["contact"] = new Dictionary<string, object?> { ["id"] = 42 },
+          });
+          if (createdTicket is not JsonElement createdTicketBody || createdTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket create result");
+          }
+
+          JsonElement? convertedTicket = await client.Conversations.ConvertToTicketAsync(
+              42,
+              new Dictionary<string, object?> { ["ticket_type_id"] = 9 });
+          if (convertedTicket is not JsonElement convertedTicketBody || convertedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket conversion result");
+          }
+
+          JsonElement? updatedTicket = await client.Tickets.UpdateAsync(
+              7,
+              new Dictionary<string, object?> { ["title"] = "Recount", ["skip_notifications"] = false });
+          if (updatedTicket is not JsonElement updatedTicketBody || updatedTicketBody.GetProperty("id").GetInt32() != 7)
+          {
+              throw new InvalidOperationException("Unexpected ticket update result");
+          }
+
           Console.WriteLine("CONSUMER OK: Gist.Api " + typeof(GistClient).Assembly.GetName().Version);
 
           internal sealed class FakeHandler : HttpMessageHandler
@@ -413,13 +440,17 @@ jobs:
                                   ? """{"ticket_types":[{"id":7,"name":"Refund request"}]}"""
                                   : path.EndsWith("/ticket_states", StringComparison.Ordinal)
                                       ? """{"ticket_states":[{"id":3,"archived":true}]}"""
-                                      : path.EndsWith("/tickets/search", StringComparison.Ordinal)
-                                          ? """{"tickets":[{"id":7}],"pages":{}}"""
-                                          : path.EndsWith("/tickets/7", StringComparison.Ordinal)
-                                              ? """{"ticket":{"id":7}}"""
-                                              : path.EndsWith("/tickets", StringComparison.Ordinal)
-                                                  ? """{"tickets":[{"id":7}],"pages":{}}"""
-                                                  : """{"contact":{"id":42,"name":"Jane"}}""";
+                                      : path.EndsWith("/conversations/42/convert", StringComparison.Ordinal)
+                                          ? """{"ticket":{"id":7}}"""
+                                          : path.EndsWith("/tickets/search", StringComparison.Ordinal)
+                                              ? """{"tickets":[{"id":7}],"pages":{}}"""
+                                              : request.Method == HttpMethod.Post && path.EndsWith("/tickets", StringComparison.Ordinal)
+                                                  ? """{"ticket":{"id":7}}"""
+                                                  : path.EndsWith("/tickets/7", StringComparison.Ordinal)
+                                                      ? """{"ticket":{"id":7}}"""
+                                                      : path.EndsWith("/tickets", StringComparison.Ordinal)
+                                                          ? """{"tickets":[{"id":7}],"pages":{}}"""
+                                                          : """{"contact":{"id":42,"name":"Jane"}}""";
                   return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                   {
                       Content = new StringContent(payload, Encoding.UTF8, "application/json"),
