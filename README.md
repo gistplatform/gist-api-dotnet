@@ -982,11 +982,21 @@ JsonElement? preview = await client.Ideas.StatusPreviewAsync(42, new Dictionary<
     ["status"] = "in_progress",
     ["update_both"] = false,
 });
-string review = preview!.Value.GetProperty("review").GetString()!;
+// Show the proposed changes without printing the review token.
+foreach (JsonProperty field in preview!.Value.EnumerateObject())
+{
+    if (field.Name != "review")
+    {
+        Console.WriteLine($"{field.Name} = {field.Value}");
+    }
+}
+Console.Write("Apply this status change? [y/N] ");
+if (!string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+{
+    return;
+}
 
-// Only after your application shows the preview and the caller approves it,
-// submit the status and returned review explicitly. A 409 ApiException means
-// the caller must preview and approve again; never resubmit a stale review.
+string review = preview.Value.GetProperty("review").GetString()!;
 try
 {
     JsonElement? changedIdea = await client.Ideas.ChangeStatusAsync(42, new Dictionary<string, object?>
